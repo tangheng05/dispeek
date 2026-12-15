@@ -39,4 +39,14 @@ public enum DDCPacket {
         let p = Swift.min(100, Swift.max(0, percent))
         return Int((Double(p) * Double(max) / 100).rounded())
     }
+
+    // Moves at least one raw unit, so small steps work on monitors with a small range.
+    public static func step(raw: Int, by percent: Int, max: Int) -> Int {
+        guard max > 0 else { return 0 }
+        let start = Swift.min(max, Swift.max(0, raw))
+        let percent = Swift.min(100, Swift.max(-100, percent))
+        var target = Int((Double(start) + Double(percent) * Double(max) / 100).rounded())
+        if target == start { target += percent.signum() }
+        return Swift.min(max, Swift.max(0, target))
+    }
 }

@@ -30,8 +30,10 @@ enum PrivateDisplay {
 
     static func avServices() -> [(service: CFTypeRef, candidate: ServiceCandidate)] {
         guard let createService else { return [] }
+        let root = IORegistryGetRootEntry(kIOMainPortDefault)
+        defer { IOObjectRelease(root) }
         var iterator = io_iterator_t()
-        guard IORegistryEntryCreateIterator(IORegistryGetRootEntry(kIOMainPortDefault), kIOServicePlane,
+        guard IORegistryEntryCreateIterator(root, kIOServicePlane,
                                             IOOptionBits(kIORegistryIterateRecursively), &iterator) == KERN_SUCCESS else { return [] }
         defer { IOObjectRelease(iterator) }
         // The registry can change during the walk, which ends it early.

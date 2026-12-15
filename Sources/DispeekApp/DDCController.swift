@@ -30,7 +30,7 @@ final class DDCController: Sendable {
 
     private struct State {
         var jobs: [Job] = []
-        var transports: [CGDirectDisplayID: (any DDCTransport)?] = [:]
+        var transports: [CGDirectDisplayID: any DDCTransport] = [:]
         var generation = 0
         var busy: CGDirectDisplayID?
         var scheduled = false
@@ -39,6 +39,7 @@ final class DDCController: Sendable {
         var asleep = false
 
         var paused: Bool { asleep || pausedUntil > .now() }
+        mutating func pause(for seconds: Double) { pausedUntil = Swift.max(pausedUntil, .now() + seconds) }
     }
 
     let safeMode: Bool
@@ -46,7 +47,7 @@ final class DDCController: Sendable {
     private let queue = DispatchQueue(label: "dispeek.ddc", qos: .userInitiated)
     private let state = Mutex(State())
 
-    // `transport` runs on the DDC queue, once per display after each `displaysChanged`.
+    // `transport` runs on the DDC queue; what it finds is kept until `displaysChanged`.
     init(transport: @escaping @Sendable (CGDirectDisplayID) -> (any DDCTransport)?, safeMode: Bool) {
         makeTransport = transport
         self.safeMode = safeMode
@@ -61,25 +62,30 @@ final class DDCController: Sendable {
 
     func set(_ vcp: VCP, percent: Int, max: Int, on id: CGDirectDisplayID) {
         guard max > 0 else { return }
-        add(Job(vcp: vcp, id: id, value: DDCPacket.raw(percent, max: max)))
+        set(vcp, raw: DDCPacket.raw(percent, max: max), on: id)
+    }
+
+    func set(_ vcp: VCP, raw: Int, on id: CGDirectDisplayID) {
+        add(Job(vcp: vcp, id: id, value: raw))
     }
 
     func pause(for seconds: Double) {
-        state.withLock { $0.pausedUntil = Swift.max($0.pausedUntil, .now() + seconds) }
+        state.withLock { $0.pause(for: seconds) }
     }
 
     func setAsleep(_ asleep: Bool) {
         state.withLock { state in
             guard state.asleep != asleep else { return }
             state.asleep = asleep
-            if !asleep { state.pausedUntil = Swift.max(state.pausedUntil, .now() + Self.settleTime) }
+            if !asleep { state.pause(for: Self.settleTime) }
             schedule(&state)
         }
     }
 
-    // Finds the channels again, and drops what was waiting for displays that are gone.
+    // Pauses until things settle, finds the channels again, and drops what was waiting for displays that are gone.
     func displaysChanged(_ connected: Set<CGDirectDisplayID>) {
         let dropped = state.withLock { state in
+            state.pause(for: Self.settleTime)
             state.generation += 1
             state.transports = [:]
             if let busy = state.busy, !connected.contains(busy) { state.busy = nil }
@@ -127,11 +133,11 @@ final class DDCController: Sendable {
         let interrupted = state.withLock { $0.paused || $0.busy == nil }
         var reply = DDCReply.invalid
         var failed = false
-        if let transport, !interrupted {
+        if !interrupted {
             if let value = job.value {
-                failed = !transport.write(job.vcp, value)
+                failed = transport?.write(job.vcp, value) != true
             } else {
-                reply = transport.read(job.vcp)
+                reply = transport?.read(job.vcp) ?? .invalid
                 // A range of 0 can't be controlled.
                 if case .value(_, max: 0) = reply { reply = .unsupported }
                 failed = reply == .invalid
@@ -157,10 +163,9 @@ final class DDCController: Sendable {
 
     private func transport(for job: Job) -> (any DDCTransport)? {
         let (known, generation) = state.withLock { ($0.transports[job.id], $0.generation) }
-        // A missing channel is looked for again by a read, but not by every step of a drag.
-        if let known, known != nil || job.isWrite { return known }
+        if let known { return known }
         let found = makeTransport(job.id)
-        state.withLock { if $0.generation == generation { $0.transports[job.id] = .some(found) } }
+        state.withLock { if $0.generation == generation { $0.transports[job.id] = found } }
         return found
     }
 

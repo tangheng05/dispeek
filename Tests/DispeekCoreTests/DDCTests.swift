@@ -59,6 +59,32 @@ import Testing
         #expect(DDCPacket.raw(-5, max: 100) == 0)
     }
 
+    @Test(arguments: [10, 50, 100, 255]) func stepAlwaysMoves(max: Int) {
+        for raw in 1..<max {
+            #expect(DDCPacket.step(raw: raw, by: 1, max: max) > raw)
+            #expect(DDCPacket.step(raw: raw, by: -1, max: max) < raw)
+        }
+        #expect(DDCPacket.step(raw: 0, by: 1, max: max) > 0)
+        #expect(DDCPacket.step(raw: max, by: -1, max: max) < max)
+        #expect(DDCPacket.step(raw: max, by: 1, max: max) == max)
+        #expect(DDCPacket.step(raw: 0, by: -1, max: max) == 0)
+        #expect(DDCPacket.step(raw: max / 2, by: 100, max: max) == max)
+        #expect(DDCPacket.step(raw: max / 2, by: -100, max: max) == 0)
+        #expect(DDCPacket.step(raw: max / 2, by: 0, max: max) == max / 2)
+    }
+
+    @Test func stepValues() {
+        #expect(DDCPacket.step(raw: 5, by: 1, max: 10) == 6)
+        #expect(DDCPacket.step(raw: 5, by: -1, max: 10) == 4)
+        #expect(DDCPacket.step(raw: 5, by: 20, max: 10) == 7)
+        #expect(DDCPacket.step(raw: 25, by: -1, max: 50) == 24)
+        #expect(DDCPacket.step(raw: 70, by: 10, max: 100) == 80)
+        #expect(DDCPacket.step(raw: 100, by: -10, max: 255) == 75)
+        #expect(DDCPacket.step(raw: 300, by: -10, max: 100) == 90)
+        #expect(DDCPacket.step(raw: 5, by: Int.max, max: 10) == 10)
+        #expect(DDCPacket.step(raw: 5, by: 1, max: 0) == 0)
+    }
+
     @Test func combinedSplit() {
         #expect(CombinedBrightness(slider: 100) == CombinedBrightness(backlight: 1, dim: 1))
         #expect(CombinedBrightness(slider: 25) == CombinedBrightness(backlight: 0, dim: 1))

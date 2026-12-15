@@ -136,15 +136,14 @@ enum CLI {
     private static func control(_ vcp: VCP, _ name: String, _ change: ValueChange?, _ query: String?) -> Never {
         let displays = DisplaySystem.externalDisplays()
         let display = pick(query, displays)
-        let channels = DDCChannel.channels(for: displays)
-        let ddc = DDCController(transport: { channels[$0] }, safeMode: false)
+        let ddc = DDCController(transport: { DDCChannel.channels(for: displays)[$0] }, safeMode: false)
 
-        func read() -> (percent: Int, max: Int) {
+        func read() -> (raw: Int, max: Int) {
             var reply: DDCReply?
             ddc.read(vcp, on: display.id) { reply = $0 }
             while reply == nil { RunLoop.main.run(mode: .default, before: .distantFuture) }
             switch reply {
-            case .value(let current, let max): return (DDCPacket.percent(current, max: max), max)
+            case .value(let current, let max): return (current, max)
             case .unsupported: fail("\(display.name) doesn't support \(name) over DDC.", .unsupported)
             default: fail("\(display.name) doesn't answer brightness commands on this connection.", .unsupported)
             }
@@ -153,14 +152,17 @@ enum CLI {
         var now = read()
         if let change {
             let target = switch change {
-            case .set(let value): value
-            case .up(let step): now.percent + step
-            case .down(let step): now.percent - step
+            case .set(let value): DDCPacket.raw(value, max: now.max)
+            case .up(let step): DDCPacket.step(raw: now.raw, by: step, max: now.max)
+            case .down(let step): DDCPacket.step(raw: now.raw, by: -step, max: now.max)
             }
-            ddc.set(vcp, percent: min(max(target, 0), 100), max: now.max, on: display.id)
+            ddc.set(vcp, raw: target, on: display.id)
             now = read()
+            if abs(now.raw - target) > 1 {
+                fail("\(display.name) didn't take the change. \(name.capitalized) is \(DDCPacket.percent(now.raw, max: now.max)) %.", .unsupported)
+            }
         }
-        print("\(name.capitalized): \(now.percent) %")
+        print("\(name.capitalized): \(DDCPacket.percent(now.raw, max: now.max)) %")
         exit(0)
     }
 
