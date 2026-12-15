@@ -99,6 +99,8 @@ private struct MonitorSliders: View {
                 }
             } else if controls.brightnessUnsupported {
                 Note("This monitor doesn't support brightness over this connection.")
+            } else {
+                Note("This monitor doesn't answer brightness commands on this connection.")
             }
             if let contrast = controls.contrast {
                 LevelSlider(display: display.name, title: "Contrast", symbol: "circle.lefthalf.filled", value: Double(contrast)) {
