@@ -65,8 +65,9 @@ final class DDCController: Sendable {
         set(vcp, raw: DDCPacket.raw(percent, max: max), on: id)
     }
 
-    func set(_ vcp: VCP, raw: Int, on id: CGDirectDisplayID) {
-        add(Job(vcp: vcp, id: id, value: raw))
+    // `done` runs once the value, or a newer one, was sent, given up or dropped.
+    func set(_ vcp: VCP, raw: Int, on id: CGDirectDisplayID, done: (@MainActor () -> Void)? = nil) {
+        add(Job(vcp: vcp, id: id, value: raw, completions: done.map { done in [{ _ in done() }] } ?? []))
     }
 
     func pause(for seconds: Double) {

@@ -27,11 +27,19 @@ enum DisplayError: Error, Equatable {
 @MainActor
 enum DisplaySystem {
     nonisolated static func externalIDs() -> [CGDirectDisplayID] {
+        onlineIDs().filter { CGDisplayIsBuiltin($0) == 0 }
+    }
+
+    static func builtInID() -> CGDirectDisplayID? {
+        onlineIDs().first { CGDisplayIsBuiltin($0) != 0 }
+    }
+
+    private nonisolated static func onlineIDs() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return [] }
-        return ids.prefix(Int(count)).filter { CGDisplayIsBuiltin($0) == 0 }
+        return Array(ids.prefix(Int(count)))
     }
 
     static func externalDisplays() -> [ExternalDisplay] {
@@ -67,6 +75,23 @@ enum DisplaySystem {
         }
         error = CGCompleteDisplayConfiguration(config, .permanently)
         guard error == .success else { throw .configurationFailed(error.rawValue) }
+    }
+
+    static func gammaTable(of id: CGDirectDisplayID) -> GammaTable? {
+        var count = CGDisplayGammaTableCapacity(id)
+        guard count > 0 else { return nil }
+        var red = [CGGammaValue](repeating: 0, count: Int(count)), green = red, blue = red
+        guard CGGetDisplayTransferByTable(id, count, &red, &green, &blue, &count) == .success, count > 0 else { return nil }
+        return GammaTable(red: Array(red.prefix(Int(count))), green: Array(green.prefix(Int(count))), blue: Array(blue.prefix(Int(count))))
+    }
+
+    static func setGammaTable(_ table: GammaTable, of id: CGDirectDisplayID) -> Bool {
+        guard CGDisplayIsBuiltin(id) == 0 else { return false }
+        return CGSetDisplayTransferByTable(id, UInt32(table.red.count), table.red, table.green, table.blue) == .success
+    }
+
+    static func restoreGamma() {
+        CGDisplayRestoreColorSyncSettings()
     }
 
     static func find(_ query: String?, in displays: [ExternalDisplay]) -> ExternalDisplay? {

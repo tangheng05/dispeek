@@ -11,13 +11,18 @@ enum Snapshots {
         sample.loadSample()
         let foreign = AppModel()
         foreign.loadSample(foreign: true)
+        let noDDC = AppModel()
+        noDDC.loadSample(ddc: false)
+        let empty = AppModel()
+        empty.loadSample(external: false)
         let shots: [(String, AppModel, Bool, NSAppearance.Name)] = [
             ("popover", sample, false, .darkAqua),
             ("popover-light", sample, false, .aqua),
             ("popover-expanded", sample, true, .darkAqua),
             ("popover-expanded-light", sample, true, .aqua),
             ("popover-expanded-foreign", foreign, true, .darkAqua),
-            ("popover-empty", AppModel(), false, .darkAqua),
+            ("popover-no-ddc", noDDC, false, .darkAqua),
+            ("popover-empty", empty, false, .darkAqua),
         ]
         for (name, model, expanded, appearance) in shots {
             guard let appearance = NSAppearance(named: appearance) else { continue }

@@ -11,7 +11,11 @@ struct DisplayState: Identifiable {
     var notice: String?
     var hidpi: OverrideState = .none
     var hidpiActive = false
+    let controls: MonitorControls
     var id: CGDirectDisplayID { display.id }
+    @MainActor var brightness: Double? { controls.brightness }
+    @MainActor var contrast: Int? { controls.contrast }
+    @MainActor var ddc: DDCStatus { controls.ddc }
 }
 
 @MainActor
@@ -21,9 +25,12 @@ final class AppModel {
     private(set) var countdown: (display: CGDirectDisplayID, countdown: RevertCountdown)? = nil
     private(set) var secondsLeft = 0
     private(set) var betterDisplayRunning = false
+    private(set) var launchAtLogin = false
+    private(set) var loginNotice: String?
 
     @ObservationIgnored let ddc: DDCController
-    @ObservationIgnored private let store = SettingsStore()
+    @ObservationIgnored private let brightness: BrightnessModel
+    @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private var monitor: DisplayMonitor?
     // Kept apart from `displays`, so a refresh doesn't drop them.
     @ObservationIgnored private var notices: [DisplayKey: String] = [:]
@@ -35,11 +42,15 @@ final class AppModel {
     @ObservationIgnored private var overrideRunning = false
     @ObservationIgnored private lazy var panel = KeepOrRevertPanel(model: self)
 
-    init(safeMode: Bool = false) {
+    init(safeMode: Bool = false, store: SettingsStore = SettingsStore()) {
+        self.store = store
         ddc = DDCController(transport: { DDCChannel.channels(for: DisplaySystem.externalIDs())[$0] }, safeMode: safeMode)
+        brightness = BrightnessModel(ddc: ddc, store: store)
     }
 
     func start() {
+        let displays = DisplaySystem.externalDisplays()
+        brightness.displaysChanged(displays, new: Set(displays.map(\.id)))
         refresh()
         let monitor = DisplayMonitor { [weak self] event in self?.handle(event) }
         monitor.start()
@@ -55,9 +66,18 @@ final class AppModel {
             // Until the replug, the new file isn't in use even if older HiDPI sizes are.
             let active = catalog.hasHiDPIAboveHalf && notices[display.key] != Self.replugNotice(display)
             return DisplayState(display: display, catalog: catalog, settings: settings[display.key], notice: notices[display.key],
-                                hidpi: OverrideInstaller.state(of: display, store: store), hidpiActive: active)
+                                hidpi: OverrideInstaller.state(of: display, store: store), hidpiActive: active,
+                                controls: brightness.controls(for: display))
         }
         betterDisplayRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "pro.betterdisplay.BetterDisplay" }
+    }
+
+    func popoverOpened() {
+        refresh()
+        // Whoever opens it is looking at a screen that's awake.
+        ddc.setAsleep(false)
+        brightness.popoverOpened()
+        refreshLogin()
     }
 
     func select(_ option: SizeOption, on id: CGDirectDisplayID) {
@@ -85,6 +105,48 @@ final class AppModel {
         guard let state = state(of: id) else { return }
         store.update(state.display.key) { $0.showAllSizes = on }
         refresh()
+    }
+
+    // MARK: Brightness
+
+    var builtIn: (id: CGDirectDisplayID, brightness: Float)? { brightness.builtIn }
+
+    func setBrightness(_ value: Double, on id: CGDirectDisplayID) {
+        brightness.setBrightness(value, on: id)
+    }
+
+    func setContrast(_ percent: Int, on id: CGDirectDisplayID) {
+        brightness.setContrast(percent, on: id)
+    }
+
+    func setDragging(_ on: Bool, _ vcp: VCP, on id: CGDirectDisplayID) {
+        brightness.setDragging(on, vcp, on: id)
+    }
+
+    func setBuiltInBrightness(_ value: Float) {
+        brightness.setBuiltInBrightness(value)
+    }
+
+    func restoreGamma() {
+        brightness.restoreGamma()
+    }
+
+    // MARK: Launch at login
+
+    func setLaunchAtLogin(_ on: Bool) {
+        var failure: String?
+        do {
+            try LoginItem.set(on)
+        } catch {
+            failure = "Couldn't turn \(on ? "on" : "off") launch at login: \(error.localizedDescription)"
+        }
+        refreshLogin(failure: failure)
+    }
+
+    private func refreshLogin(failure: String? = nil) {
+        let status = LoginItem.status
+        launchAtLogin = status == .enabled
+        loginNotice = status == .requiresApproval ? "Allow dispeek in System Settings → General → Login Items." : failure
     }
 
     // MARK: HiDPI override
@@ -212,7 +274,12 @@ final class AppModel {
     // MARK: Restore
 
     private func handle(_ event: DisplayEvent) {
+        if event == .willSleep { return ddc.setAsleep(true) }
+        if event == .woke || event == .screensWoke { ddc.setAsleep(false) }
+        displaysChanged(event)
         switch event {
+        case .willSleep, .screensWoke:
+            break
         case .connected(let id):
             if countdown?.display == id { revertPending() }
             if let display = DisplaySystem.externalDisplays().first(where: { $0.id == id }) {
@@ -229,6 +296,15 @@ final class AppModel {
             modeChanged(on: id)
         }
         refresh()
+    }
+
+    private func displaysChanged(_ event: DisplayEvent) {
+        var displays = DisplaySystem.externalDisplays()
+        var new: Set<CGDirectDisplayID> = []
+        if case .connected(let id) = event { new = [id] }
+        // It can still be listed.
+        if case .disconnected(let id) = event { displays.removeAll { $0.id == id } }
+        brightness.displaysChanged(displays, new: new)
     }
 
     // Events come in bursts: one check per display, and each new event restarts its wait.
@@ -326,7 +402,8 @@ final class AppModel {
     }
 
     #if DEBUG
-    func loadSample(countdown seconds: Int? = nil, foreign: Bool = false) {
+    func loadSample(countdown seconds: Int? = nil, foreign: Bool = false, ddc: Bool = true, external: Bool = true) {
+        guard external else { return brightness.loadSample(nil, answers: false) }
         var modes: [DisplayModeInfo] = []
         func add(_ width: Int, _ height: Int, hidpi: Bool, native: Bool = false) {
             for hz in [144.0, 120, 100, 60] {
@@ -345,9 +422,11 @@ final class AppModel {
         settings.savedMode = catalog.current?.choice
         let display = ExternalDisplay(id: 9_999, key: DisplayKey(vendor: 0x5a63, model: 0x3041, serial: 0x1010101),
                                       name: "VX2756-2K-PRO")
+        brightness.loadSample(display, answers: ddc)
         let sizes = [LogicalSize(1920, 1080), LogicalSize(2048, 1152)]
         displays = [DisplayState(display: display, catalog: catalog, settings: settings, notice: nil,
-                                 hidpi: foreign ? .foreign(sizes) : .ours(sizes), hidpiActive: true)]
+                                 hidpi: foreign ? .foreign(sizes) : .ours(sizes), hidpiActive: true,
+                                 controls: brightness.controls(for: display))]
         betterDisplayRunning = foreign
         if let seconds, let current = catalog.current {
             let proposed = ModeChoice(size: current.size, hidpi: current.isHiDPI, rate: RefreshRate(hz: 120))

@@ -58,7 +58,7 @@ final class StatusItemController {
         } else {
             // The icon click already closed it; don't reopen.
             guard Date.now.timeIntervalSince(lastClosed) > 0.3 else { return }
-            model.refresh()
+            model.popoverOpened()
             setPopoverContent(visible: true)
             fitPopover()
             // Without this the first click inside the popover only activates the app.

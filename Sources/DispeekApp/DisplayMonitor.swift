@@ -5,7 +5,10 @@ enum DisplayEvent: Equatable {
     case connected(CGDirectDisplayID)
     case disconnected(CGDirectDisplayID)
     case modeChanged(CGDirectDisplayID)
+    // The Mac, or only its screens: monitors don't answer DDC then.
+    case willSleep
     case woke
+    case screensWoke
 }
 
 @MainActor
@@ -13,7 +16,7 @@ final class DisplayMonitor {
     private static var active: UInt?
 
     private let onEvent: @MainActor (DisplayEvent) -> Void
-    private var wakeObserver: (any NSObjectProtocol)?
+    private var sleepObservers: [any NSObjectProtocol] = []
     private var running = false
 
     init(onEvent: @escaping @MainActor (DisplayEvent) -> Void) {
@@ -30,10 +33,15 @@ final class DisplayMonitor {
         let token = UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())
         Self.active = token
         CGDisplayRegisterReconfigurationCallback(displayCallback, UnsafeMutableRawPointer(bitPattern: token))
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.onEvent(.woke) }
+        // Delivered at once: the Mac may already be asleep a turn later.
+        let events: [(Notification.Name, DisplayEvent)] = [
+            (NSWorkspace.willSleepNotification, .willSleep), (NSWorkspace.screensDidSleepNotification, .willSleep),
+            (NSWorkspace.didWakeNotification, .woke), (NSWorkspace.screensDidWakeNotification, .screensWoke),
+        ]
+        sleepObservers = events.map { name, event in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onEvent(event) }
+            }
         }
     }
 
@@ -43,8 +51,8 @@ final class DisplayMonitor {
         let token = UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())
         CGDisplayRemoveReconfigurationCallback(displayCallback, UnsafeMutableRawPointer(bitPattern: token))
         if Self.active == token { Self.active = nil }
-        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
-        wakeObserver = nil
+        sleepObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        sleepObservers = []
     }
 
     fileprivate static func deliver(token: UInt, display: CGDirectDisplayID, flags: CGDisplayChangeSummaryFlags) {

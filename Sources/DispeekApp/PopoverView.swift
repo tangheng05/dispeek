@@ -15,6 +15,7 @@ struct PopoverView: View {
     var body: some View {
         if visible {
             VStack(alignment: .leading, spacing: 12) {
+                BuiltInSection(model: model)
                 if model.displays.isEmpty {
                     EmptyState()
                 }
@@ -45,6 +46,107 @@ struct PopoverView: View {
     }
 }
 
+private struct BuiltInSection: View {
+    let model: AppModel
+
+    var body: some View {
+        if let builtIn = model.builtIn {
+            VStack(alignment: .leading, spacing: 8) {
+                HeaderBar(symbol: "laptopcomputer", name: "Built-in display")
+                LevelSlider(title: "Brightness", symbol: "sun.max", value: Double(builtIn.brightness) * 100) {
+                    model.setBuiltInBrightness(Float($0 / 100))
+                }
+            }
+        }
+    }
+}
+
+// Its own view, so a drag doesn't redraw the rest of the section.
+private struct MonitorSliders: View {
+    let controls: MonitorControls
+    let model: AppModel
+    let id: CGDirectDisplayID
+
+    var body: some View {
+        switch controls.ddc {
+        case .unknown:
+            EmptyView()
+        case .off:
+            Note("Brightness control is off (Shift was held at launch).")
+        case .noReply:
+            Note("This monitor doesn't answer brightness commands on this connection.")
+        case .ok:
+            if let brightness = controls.brightness {
+                LevelSlider(title: "Brightness", symbol: "sun.max", value: brightness, marker: CombinedBrightness.split) {
+                    model.setBrightness($0, on: id)
+                } dragging: {
+                    model.setDragging($0, .brightness, on: id)
+                }
+            }
+            if let contrast = controls.contrast {
+                LevelSlider(title: "Contrast", symbol: "circle.lefthalf.filled", value: Double(contrast)) {
+                    model.setContrast(Int($0.rounded()), on: id)
+                } dragging: {
+                    model.setDragging($0, .contrast, on: id)
+                }
+            }
+        }
+    }
+}
+
+// Applies while it's dragged. Values are 0…100.
+private struct LevelSlider: View {
+    let title: String
+    let symbol: String
+    let value: Double
+    var marker: Double?
+    let change: @MainActor (Double) -> Void
+    var dragging: @MainActor (Bool) -> Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let percent = Int(value.rounded())
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                Text("\(percent) %")
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(percent)))
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: percent)
+            }
+            .font(.subheadline)
+            .accessibilityHidden(true)
+            HStack(spacing: 8) {
+                Symbol(symbol)
+                Slider(value: Binding(get: { value }, set: { change($0) }), in: 0...100) { dragging($0) }
+                    .tint(.primary)
+                    .background { if let marker { TrackMarker(position: marker / 100) } }
+                    .accessibilityLabel(title)
+                    .accessibilityValue("\(percent) percent")
+            }
+        }
+        .padding(.horizontal, inset)
+    }
+}
+
+// Where the backlight ends and dimming starts: a tick under the track, behind the native slider.
+private struct TrackMarker: View {
+    let position: Double
+    private let knobWidth: CGFloat = 20
+
+    var body: some View {
+        GeometryReader { area in
+            Capsule()
+                .fill(.secondary)
+                .frame(width: 2, height: 4)
+                .position(x: knobWidth / 2 + (area.size.width - knobWidth) * position, y: area.size.height - 1)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct DisplaySection: View {
     let state: DisplayState
     let model: AppModel
@@ -69,25 +171,18 @@ private struct DisplaySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HeaderBar(name: state.display.name)
+            HeaderBar(symbol: "display", name: state.display.name)
             VStack(alignment: .leading, spacing: 10) {
+                MonitorSliders(controls: state.controls, model: model, id: state.id)
                 resolution(stops: state.catalog.sizeOptions(favorites: favorites, showAll: false))
                 if let current = state.catalog.current {
                     refreshRate(current)
                 }
                 if let notice = state.notice {
-                    Text(notice)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, inset)
+                    Note(notice)
                 }
                 if model.betterDisplayRunning {
-                    Text("BetterDisplay is running too. Quit it before you rely on dispeek (see the README).")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, inset)
+                    Note("BetterDisplay is running too. Quit it before you rely on dispeek (see the README).")
                 }
                 VStack(spacing: 0) {
                     chevron
@@ -241,6 +336,10 @@ private struct DisplaySection: View {
                           isOn: state.settings.keepMode && state.settings.savedMode != nil) {
                     model.setKeepMode($0, on: state.id)
                 }
+                SwitchRow(title: "Launch at login", isOn: model.launchAtLogin) { model.setLaunchAtLogin($0) }
+                if let notice = model.loginNotice {
+                    Note(notice)
+                }
             }
         }
     }
@@ -258,11 +357,7 @@ private struct DisplaySection: View {
             .padding(.horizontal, inset)
             .accessibilityElement(children: .combine)
             if case .foreign = state.hidpi {
-                Text("Set up by another app. Adding replaces it and keeps a backup.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, inset)
+                Note("Set up by another app. Adding replaces it and keeps a backup.")
                     .padding(.bottom, 4)
             }
             Button {
@@ -319,11 +414,12 @@ private struct SizeList: View {
 }
 
 private struct HeaderBar: View {
+    let symbol: String
     let name: String
 
     var body: some View {
         HStack(spacing: 8) {
-            Symbol("display")
+            Symbol(symbol)
             Text(name)
                 .font(.headline)
                 .lineLimit(1)
@@ -339,6 +435,22 @@ private struct HeaderBar: View {
                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 }
         }
+    }
+}
+
+private struct Note: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, inset)
     }
 }
 
