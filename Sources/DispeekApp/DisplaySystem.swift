@@ -1,0 +1,84 @@
+import AppKit
+import CoreGraphics
+import DispeekCore
+
+struct ExternalDisplay: Identifiable, Equatable {
+    let id: CGDirectDisplayID
+    let key: DisplayKey
+    let name: String
+}
+
+enum DisplayError: Error, Equatable {
+    case builtIn
+    case modeNotFound
+    case configurationFailed(Int32)
+}
+
+@MainActor
+enum DisplaySystem {
+    static func externalDisplays() -> [ExternalDisplay] {
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return [] }
+        return ids.prefix(Int(count)).filter { CGDisplayIsBuiltin($0) == 0 }.map { id in
+            ExternalDisplay(
+                id: id,
+                key: DisplayKey(vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id),
+                                serial: CGDisplaySerialNumber(id)),
+                name: name(of: id))
+        }
+    }
+
+    static func catalog(for id: CGDirectDisplayID) -> ModeCatalog {
+        let modes = allModes(of: id).map(info)
+        return ModeCatalog(modes: modes, currentID: CGDisplayCopyDisplayMode(id).map { $0.ioDisplayModeID })
+    }
+
+    static func apply(_ mode: DisplayModeInfo, to id: CGDirectDisplayID) throws(DisplayError) {
+        guard CGDisplayIsBuiltin(id) == 0 else { throw .builtIn }
+        guard mode.usableForDesktopGUI else { throw .modeNotFound }
+        let candidates = allModes(of: id).filter { $0.isUsableForDesktopGUI() && info($0).choice == mode.choice }
+        guard let target = candidates.first(where: { $0.ioDisplayModeID == mode.id }) ?? candidates.first else {
+            throw .modeNotFound
+        }
+        var config: CGDisplayConfigRef?
+        var error = CGBeginDisplayConfiguration(&config)
+        guard error == .success, let config else { throw .configurationFailed(error.rawValue) }
+        error = CGConfigureDisplayWithDisplayMode(config, id, target, nil)
+        guard error == .success else {
+            CGCancelDisplayConfiguration(config)
+            throw .configurationFailed(error.rawValue)
+        }
+        error = CGCompleteDisplayConfiguration(config, .permanently)
+        guard error == .success else { throw .configurationFailed(error.rawValue) }
+    }
+
+    static func find(_ query: String?, in displays: [ExternalDisplay]) -> ExternalDisplay? {
+        guard let query else { return displays.count == 1 ? displays[0] : nil }
+        guard !query.isEmpty else { return nil }
+        if let number = UInt32(query), let match = displays.first(where: { $0.id == number }) { return match }
+        if let match = displays.first(where: { $0.key.description == query }) { return match }
+        let exact = displays.filter { $0.name.caseInsensitiveCompare(query) == .orderedSame }
+        if exact.count == 1 { return exact[0] }
+        let prefix = displays.filter { $0.name.lowercased().hasPrefix(query.lowercased()) }
+        return prefix.count == 1 ? prefix[0] : nil
+    }
+
+    private static func allModes(of id: CGDirectDisplayID) -> [CGDisplayMode] {
+        let options = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
+        return CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] ?? []
+    }
+
+    private static func info(_ mode: CGDisplayMode) -> DisplayModeInfo {
+        DisplayModeInfo(id: mode.ioDisplayModeID, width: mode.width, height: mode.height,
+                        pixelWidth: mode.pixelWidth, pixelHeight: mode.pixelHeight,
+                        refreshRate: mode.refreshRate, ioFlags: mode.ioFlags,
+                        usableForDesktopGUI: mode.isUsableForDesktopGUI())
+    }
+
+    private static func name(of id: CGDirectDisplayID) -> String {
+        let screen = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }
+        return screen?.localizedName ?? "Display \(id)"
+    }
+}
