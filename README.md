@@ -1,9 +1,9 @@
 # dispeek
 
 A small macOS menu bar app for your external monitor: resolution and refresh rate that stay put,
-with its own HiDPI sizes. Hardware brightness is planned.
+with its own HiDPI sizes, and brightness and contrast.
 
-> Early, v0.2. Resolution, refresh rate and HiDPI sizes work today; brightness is still to come.
+> Early, v0.3. Resolution, refresh rate, HiDPI sizes, brightness and contrast work today.
 
 ## What it does today
 
@@ -16,6 +16,15 @@ with its own HiDPI sizes. Hardware brightness is planned.
 - A `dispeek` command for scripts, built into the app binary.
 - Its own HiDPI sizes, 62.5, 75, 80 and 90 % of native (1920×1080 HiDPI on a 1440p panel, for example),
   from "Add HiDPI sizes" in the popover or `dispeek hidpi`.
+- One Brightness slider for the monitor. Above the small mark it sets the monitor's own backlight over DDC.
+  Below it the backlight stays at its lowest and dispeek dims the picture further, never below a quarter.
+  Quitting puts the picture back to normal.
+- A Contrast slider. Both only work if the monitor answers DDC on that connection; otherwise the popover
+  says so.
+- A Brightness slider for the MacBook's built-in display, in its own section at the top.
+- Launch at login, one switch above Quit.
+- Reads brightness when a monitor connects and when you open the popover. It never changes it by itself at
+  launch or wake. Hold Shift while dispeek starts to turn brightness control off for that session.
 
 Adding HiDPI sizes asks for your admin password, backs up another app's file to
 `~/Library/Application Support/dispeek/backups` first (Remove puts it back), and takes effect after you
@@ -23,9 +32,10 @@ unplug and replug the monitor or restart.
 
 ## Planned
 
-- Hardware brightness and contrast over DDC, from the menu bar or the brightness keys.
-- A brightness slider for the built-in display.
+- Brightness keys for the external monitor.
 - Presets like "Big text" and "More space".
+- A Settings window.
+- A release.
 
 ## Command line
 
@@ -38,7 +48,13 @@ dispeek mode <size> [--hidpi|--lodpi] [--hz <rate>] [--display <name|id>]
 dispeek hidpi status|remove [--display <name|id>]  Show or remove dispeek's HiDPI sizes
 dispeek hidpi install [--sizes <list>] [--display <name|id>]
                                                    Add HiDPI sizes, e.g. --sizes 1920x1080,2048x1152
+dispeek brightness [<0-100>|+<n>|-<n>] [--display <name|id>]
+                                                   Show or set the monitor's brightness
+dispeek contrast [<0-100>|+<n>|-<n>] [--display <name|id>]
+                                                   Show or set the monitor's contrast
 ```
+
+`brightness` only changes the monitor's own backlight; it doesn't dim below it.
 
 `--display` is only needed with more than one external display. To get the command:
 `ln -s /Applications/Dispeek.app/Contents/MacOS/DispeekApp /usr/local/bin/dispeek`.
@@ -52,7 +68,7 @@ dispeek hidpi install [--sizes <list>] [--display <name|id>]
 
 ## What it never does
 
-- Change the built-in display (a brightness slider for it is planned).
+- Change the built-in display, other than its brightness when you move its slider.
 - Touch any file except the one HiDPI file and its vendor folder (with your password), backups in
   `~/Library/Application Support/dispeek`, a temp file, and its own preferences.
 - Run anything as root in the background.
