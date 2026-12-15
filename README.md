@@ -3,17 +3,35 @@
 A small macOS menu bar app for your external monitor: sharp HiDPI scaling, resolution and refresh rate,
 hardware brightness, and nothing else.
 
-> Early development. Nothing to install yet.
+> Early, v0.1. Resolution and refresh rate work today; brightness and HiDPI setup are still to come.
 
-## What it will do
+## What it does today
 
-- Show the monitor's mode at a glance (for example "1920×1080 HiDPI · 144 Hz") and switch sizes and
-  refresh rates in one click.
-- Set up HiDPI sizes like "looks like 1920×1080" on a 1440p monitor, so text stays sharp at a bigger size.
-- Keep your chosen mode after sleep and replugging.
-- Revert a refresh-rate change by itself if you don't confirm it (no stuck black screen).
+- Shows the monitor's mode at a glance (for example "1920×1080 HiDPI · 144 Hz") in the menu bar popover.
+- A slider over a short list of useful sizes, HiDPI-aware, plus a refresh rate menu. "Show all sizes" lists
+  everything the monitor offers.
+- Keeps your chosen mode after replugging and sleep ("Keep this mode after replug and sleep").
+- Asks "Keep or revert" after a refresh-rate change, and reverts by itself after 12 seconds if you don't
+  confirm (no stuck black screen).
+- A `dispeek` command for scripts, built into the app binary.
+
+## Planned
+
+- Its own HiDPI sizes like "looks like 1920×1080" on a 1440p monitor.
 - Hardware brightness and contrast over DDC, from the menu bar or the brightness keys.
-- Presets like "Big text" and "More space", and a `dispeek` command for scripts.
+- Presets like "Big text" and "More space".
+
+## Command line
+
+```
+dispeek list [--json]                              List external displays
+dispeek status [--json] [--display <name|id>]      Show the current and saved mode
+dispeek modes [--all] [--display <name|id>]        List the modes you can pick
+dispeek mode <size> [--hidpi|--lodpi] [--hz <rate>] [--display <name|id>]
+                                                   Switch mode, e.g. mode 1920x1080 --hidpi --hz 144
+```
+
+`--display` is only needed with more than one external display.
 
 ## What it never does
 
