@@ -6,6 +6,8 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
     public var favorites: [LogicalSize]? = nil
     public var showAllSizes = false
     public var softwareDim: Double? = nil
+    // The monitor's raw brightness after it was set to 0, if it stops above that.
+    public var backlightFloor: Int? = nil
 
     public init() {}
 
@@ -16,6 +18,7 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
         favorites = try c.decodeIfPresent([LogicalSize].self, forKey: .favorites)
         showAllSizes = try c.decodeIfPresent(Bool.self, forKey: .showAllSizes) ?? false
         softwareDim = try c.decodeIfPresent(Double.self, forKey: .softwareDim)
+        backlightFloor = try c.decodeIfPresent(Int.self, forKey: .backlightFloor)
     }
 }
 

@@ -5,9 +5,11 @@ enum DisplayEvent: Equatable {
     case connected(CGDirectDisplayID)
     case disconnected(CGDirectDisplayID)
     case modeChanged(CGDirectDisplayID)
-    // The Mac, or only its screens: monitors don't answer DDC then.
+    case mirroringChanged
     case willSleep
     case woke
+    // Monitors don't answer DDC while the screens sleep.
+    case screensSlept
     case screensWoke
 }
 
@@ -35,8 +37,8 @@ final class DisplayMonitor {
         CGDisplayRegisterReconfigurationCallback(displayCallback, UnsafeMutableRawPointer(bitPattern: token))
         // Delivered at once: the Mac may already be asleep a turn later.
         let events: [(Notification.Name, DisplayEvent)] = [
-            (NSWorkspace.willSleepNotification, .willSleep), (NSWorkspace.screensDidSleepNotification, .willSleep),
-            (NSWorkspace.didWakeNotification, .woke), (NSWorkspace.screensDidWakeNotification, .screensWoke),
+            (NSWorkspace.willSleepNotification, .willSleep), (NSWorkspace.didWakeNotification, .woke),
+            (NSWorkspace.screensDidSleepNotification, .screensSlept), (NSWorkspace.screensDidWakeNotification, .screensWoke),
         ]
         sleepObservers = events.map { name, event in
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -64,6 +66,8 @@ final class DisplayMonitor {
             monitor.onEvent(.connected(display))
         } else if flags.contains(.setModeFlag) {
             monitor.onEvent(.modeChanged(display))
+        } else if flags.contains(.mirrorFlag) || flags.contains(.unMirrorFlag) {
+            monitor.onEvent(.mirroringChanged)
         }
     }
 }

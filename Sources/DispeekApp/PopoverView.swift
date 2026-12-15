@@ -24,6 +24,7 @@ struct PopoverView: View {
                 }
                 VStack(spacing: 6) {
                     Divider()
+                    LoginRow(model: model)
                     Button { NSApp.terminate(nil) } label: {
                         HStack(spacing: 8) {
                             Symbol("power")
@@ -46,6 +47,19 @@ struct PopoverView: View {
     }
 }
 
+private struct LoginRow: View {
+    let model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            SwitchRow(title: "Launch at login", symbol: "play.circle", isOn: model.launchAtLogin) { model.setLaunchAtLogin($0) }
+            if let notice = model.loginNotice {
+                Note(notice)
+            }
+        }
+    }
+}
+
 private struct BuiltInSection: View {
     let model: AppModel
 
@@ -53,7 +67,7 @@ private struct BuiltInSection: View {
         if let builtIn = model.builtIn {
             VStack(alignment: .leading, spacing: 8) {
                 HeaderBar(symbol: "laptopcomputer", name: "Built-in display")
-                LevelSlider(title: "Brightness", symbol: "sun.max", value: Double(builtIn.brightness) * 100) {
+                LevelSlider(display: "Built-in display", title: "Brightness", symbol: "sun.max", value: Double(builtIn.brightness) * 100) {
                     model.setBuiltInBrightness(Float($0 / 100))
                 }
             }
@@ -65,9 +79,10 @@ private struct BuiltInSection: View {
 private struct MonitorSliders: View {
     let controls: MonitorControls
     let model: AppModel
-    let id: CGDirectDisplayID
+    let display: ExternalDisplay
 
     var body: some View {
+        let id = display.id
         switch controls.ddc {
         case .unknown:
             EmptyView()
@@ -77,14 +92,16 @@ private struct MonitorSliders: View {
             Note("This monitor doesn't answer brightness commands on this connection.")
         case .ok:
             if let brightness = controls.brightness {
-                LevelSlider(title: "Brightness", symbol: "sun.max", value: brightness, marker: CombinedBrightness.split) {
+                LevelSlider(display: display.name, title: "Brightness", symbol: "sun.max", value: brightness, marker: CombinedBrightness.split) {
                     model.setBrightness($0, on: id)
                 } dragging: {
                     model.setDragging($0, .brightness, on: id)
                 }
+            } else {
+                Note("This monitor doesn't support brightness over this connection.")
             }
             if let contrast = controls.contrast {
-                LevelSlider(title: "Contrast", symbol: "circle.lefthalf.filled", value: Double(contrast)) {
+                LevelSlider(display: display.name, title: "Contrast", symbol: "circle.lefthalf.filled", value: Double(contrast)) {
                     model.setContrast(Int($0.rounded()), on: id)
                 } dragging: {
                     model.setDragging($0, .contrast, on: id)
@@ -96,6 +113,7 @@ private struct MonitorSliders: View {
 
 // Applies while it's dragged. Values are 0…100.
 private struct LevelSlider: View {
+    let display: String
     let title: String
     let symbol: String
     let value: Double
@@ -123,7 +141,7 @@ private struct LevelSlider: View {
                 Slider(value: Binding(get: { value }, set: { change($0) }), in: 0...100) { dragging($0) }
                     .tint(.primary)
                     .background { if let marker { TrackMarker(position: marker / 100) } }
-                    .accessibilityLabel(title)
+                    .accessibilityLabel("\(display) \(title.lowercased())")
                     .accessibilityValue("\(percent) percent")
             }
         }
@@ -141,7 +159,11 @@ private struct TrackMarker: View {
             Capsule()
                 .fill(.secondary)
                 .frame(width: 2, height: 4)
-                .position(x: knobWidth / 2 + (area.size.width - knobWidth) * position, y: area.size.height - 1)
+                // Room for the pointer below the slider, which covers the tick itself.
+                .frame(width: 16, height: 12, alignment: .top)
+                .contentShape(.rect)
+                .help("Below this mark the picture is dimmed")
+                .position(x: knobWidth / 2 + (area.size.width - knobWidth) * position, y: area.size.height + 3)
         }
         .accessibilityHidden(true)
     }
@@ -173,7 +195,7 @@ private struct DisplaySection: View {
         VStack(alignment: .leading, spacing: 8) {
             HeaderBar(symbol: "display", name: state.display.name)
             VStack(alignment: .leading, spacing: 10) {
-                MonitorSliders(controls: state.controls, model: model, id: state.id)
+                MonitorSliders(controls: state.controls, model: model, display: state.display)
                 resolution(stops: state.catalog.sizeOptions(favorites: favorites, showAll: false))
                 if let current = state.catalog.current {
                     refreshRate(current)
@@ -336,10 +358,6 @@ private struct DisplaySection: View {
                           isOn: state.settings.keepMode && state.settings.savedMode != nil) {
                     model.setKeepMode($0, on: state.id)
                 }
-                SwitchRow(title: "Launch at login", isOn: model.launchAtLogin) { model.setLaunchAtLogin($0) }
-                if let notice = model.loginNotice {
-                    Note(notice)
-                }
             }
         }
     }
@@ -425,6 +443,8 @@ private struct HeaderBar: View {
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, inset)
         .frame(height: 34)
         .background {
@@ -457,12 +477,17 @@ private struct Note: View {
 // The whole row flips the switch.
 private struct SwitchRow: View {
     let title: String
+    var symbol: String?
     let isOn: Bool
     let change: @MainActor (Bool) -> Void
 
     var body: some View {
         Button { change(!isOn) } label: {
             HStack(spacing: 0) {
+                if let symbol {
+                    Symbol(symbol)
+                        .padding(.trailing, 8)
+                }
                 Text(title)
                     .layoutPriority(1)
                 Spacer(minLength: 8)

@@ -102,12 +102,12 @@ enum PrivateDisplay {
 
     static func builtInBrightness(_ id: CGDirectDisplayID) -> Float? {
         var value: Float = -1
-        guard CGDisplayIsBuiltin(id) != 0, getBrightness?(id, &value) == 0, (0...1).contains(value) else { return nil }
+        guard CGDisplayIsBuiltin(id) == 1, getBrightness?(id, &value) == 0, (0...1).contains(value) else { return nil }
         return value
     }
 
     static func setBuiltInBrightness(_ id: CGDirectDisplayID, _ value: Float) -> Bool {
-        guard CGDisplayIsBuiltin(id) != 0, value.isFinite else { return false }
+        guard CGDisplayIsBuiltin(id) == 1, value.isFinite else { return false }
         return setBrightness?(id, min(max(value, 0), 1)) == 0
     }
 }

@@ -32,6 +32,10 @@ final class AppModel {
     @ObservationIgnored private let brightness: BrightnessModel
     @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private var monitor: DisplayMonitor?
+    @ObservationIgnored private var asleep = (mac: false, screens: false) {
+        didSet { ddc.setAsleep(asleep.mac || asleep.screens) }
+    }
+    @ObservationIgnored private var loginRequested = false
     // Kept apart from `displays`, so a refresh doesn't drop them.
     @ObservationIgnored private var notices: [DisplayKey: String] = [:]
     @ObservationIgnored private var policies: [DisplayKey: RestorePolicy] = [:]
@@ -75,7 +79,7 @@ final class AppModel {
     func popoverOpened() {
         refresh()
         // Whoever opens it is looking at a screen that's awake.
-        ddc.setAsleep(false)
+        asleep = (false, false)
         brightness.popoverOpened()
         refreshLogin()
     }
@@ -135,6 +139,7 @@ final class AppModel {
 
     func setLaunchAtLogin(_ on: Bool) {
         var failure: String?
+        loginRequested = on
         do {
             try LoginItem.set(on)
         } catch {
@@ -146,7 +151,9 @@ final class AppModel {
     private func refreshLogin(failure: String? = nil) {
         let status = LoginItem.status
         launchAtLogin = status == .enabled
-        loginNotice = status == .requiresApproval ? "Allow dispeek in System Settings → General → Login Items." : failure
+        // Turned off in System Settings later, it also says it needs approval, but nobody asked then.
+        if launchAtLogin { loginRequested = false }
+        loginNotice = status == .requiresApproval && loginRequested ? "Allow dispeek in System Settings → General → Login Items." : failure
     }
 
     // MARK: HiDPI override
@@ -274,12 +281,23 @@ final class AppModel {
     // MARK: Restore
 
     private func handle(_ event: DisplayEvent) {
-        if event == .willSleep { return ddc.setAsleep(true) }
-        if event == .woke || event == .screensWoke { ddc.setAsleep(false) }
+        switch event {
+        case .willSleep:
+            asleep.mac = true
+            return
+        case .screensSlept:
+            asleep.screens = true
+            return
+        case .woke: asleep.mac = false
+        case .screensWoke: asleep.screens = false
+        default: break
+        }
         displaysChanged(event)
         switch event {
-        case .willSleep, .screensWoke:
+        case .willSleep, .screensSlept, .mirroringChanged:
             break
+        case .screensWoke:
+            brightness.retryReads()
         case .connected(let id):
             if countdown?.display == id { revertPending() }
             if let display = DisplaySystem.externalDisplays().first(where: { $0.id == id }) {

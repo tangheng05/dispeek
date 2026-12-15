@@ -31,7 +31,7 @@ enum DisplaySystem {
     }
 
     static func builtInID() -> CGDirectDisplayID? {
-        onlineIDs().first { CGDisplayIsBuiltin($0) != 0 }
+        onlineIDs().first { CGDisplayIsBuiltin($0) == 1 }
     }
 
     private nonisolated static func onlineIDs() -> [CGDirectDisplayID] {

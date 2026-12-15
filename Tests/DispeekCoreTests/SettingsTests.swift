@@ -53,4 +53,15 @@ import Testing
         #expect(decoded.keepMode == false)
         #expect(decoded.softwareDim == nil)
     }
+
+    @Test func backlightFloorRoundTrips() {
+        var settings = AppSettings()
+        let key = DisplayKey(vendor: 23139, model: 12353, serial: 16843009)
+        settings[key].backlightFloor = 5
+        #expect(AppSettings.decode(settings.encoded()) == settings)
+        let old = #"{"displays":{"5a63-3041-1010101":{"softwareDim":0.5}}}"#
+        let decoded = AppSettings.decode(Data(old.utf8))[key]
+        #expect(decoded.softwareDim == 0.5)
+        #expect(decoded.backlightFloor == nil)
+    }
 }

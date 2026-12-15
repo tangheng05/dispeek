@@ -17,16 +17,20 @@ final class MonitorControls {
     fileprivate(set) var contrast: Int?
 
     @ObservationIgnored fileprivate let key: DisplayKey
-    // The monitor's own value, as last read or sent.
+    // The monitor's own value, as last read or sent; brightness at its floor is stored as 0.
     @ObservationIgnored fileprivate var levels: [VCP: (raw: Int, max: Int)] = [:]
     @ObservationIgnored fileprivate var answered: [VCP: Bool] = [:]
     @ObservationIgnored fileprivate var moves: [VCP: Int] = [:]
     @ObservationIgnored fileprivate var dragging: Set<VCP> = []
     // Only with the backlight at 0 and a slider to undo it; a new monitor gets the benefit of the doubt.
     @ObservationIgnored fileprivate var canDim: Bool
+    // Raw brightness up to here counts as 0: the monitor doesn't go lower.
+    @ObservationIgnored fileprivate var floor: Int
+    @ObservationIgnored fileprivate var findingFloor = false
 
-    fileprivate init(key: DisplayKey, safeMode: Bool) {
+    fileprivate init(key: DisplayKey, floor: Int, safeMode: Bool) {
         self.key = key
+        self.floor = floor
         canDim = !safeMode
         if safeMode { ddc = .off }
     }
@@ -51,7 +55,7 @@ final class BrightnessModel {
 
     func controls(for display: ExternalDisplay) -> MonitorControls {
         if let known = monitors[display.id], known.key == display.key { return known }
-        let controls = MonitorControls(key: display.key, safeMode: ddc.safeMode)
+        let controls = MonitorControls(key: display.key, floor: store.settings[display.key].backlightFloor ?? 0, safeMode: ddc.safeMode)
         monitors[display.id] = controls
         return controls
     }
@@ -62,24 +66,26 @@ final class BrightnessModel {
     func displaysChanged(_ displays: [ExternalDisplay], new: Set<CGDirectDisplayID> = []) {
         ddc.displaysChanged(Set(displays.map(\.id)))
         for id in monitors.keys where new.contains(id) || !displays.contains(where: { $0.id == id }) {
+            monitors[id].map(endDrag)
             monitors[id] = nil
         }
         for display in displays {
             _ = controls(for: display)
             if new.contains(display.id) { read(display.id) }
         }
-        redim()
-        // macOS can reset gamma again while the displays settle.
-        settling?.cancel()
-        settling = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(DDCController.settleTime))
-            if !Task.isCancelled { self?.redim() }
-        }
+        redim(settled: false)
+        redimSoon()
+    }
+
+    // Some monitors take longer to wake up than the first read waits.
+    func retryReads() {
+        for (id, controls) in monitors where controls.ddc == .noReply { read(id) }
     }
 
     func popoverOpened() {
         for (id, controls) in monitors {
             // A drag the last popover closed on never ended.
+            endDrag(controls)
             controls.dragging = []
             read(id)
         }
@@ -90,6 +96,7 @@ final class BrightnessModel {
 
     func restoreGamma() {
         settling?.cancel()
+        monitors.values.forEach { endDrag($0) }
         // Nothing may dim them again after this.
         monitors = [:]
         dimmer.restoreAll()
@@ -104,7 +111,8 @@ final class BrightnessModel {
             ddc.read(vcp, on: id) { [weak self, weak controls] reply in
                 // The user's newer position wins over an older answer.
                 guard let self, let controls, monitors[id] === controls,
-                      controls.moves[vcp] == moves, !controls.dragging.contains(vcp) else { return }
+                      controls.moves[vcp] == moves, !controls.dragging.contains(vcp),
+                      vcp != .brightness || !controls.findingFloor else { return }
                 received(reply, vcp, controls, id)
             }
         }
@@ -112,7 +120,8 @@ final class BrightnessModel {
 
     private func received(_ reply: DDCReply, _ vcp: VCP, _ controls: MonitorControls, _ id: CGDirectDisplayID) {
         let old = controls.levels[vcp]
-        controls.levels[vcp] = if case .value(let current, let max) = reply { (current, max) } else { nil }
+        let floor = vcp == .brightness ? controls.floor : 0
+        controls.levels[vcp] = if case .value(let current, let max) = reply { (current <= floor ? 0 : current, max) } else { nil }
         controls.answered[vcp] = reply != .invalid
         controls.ddc = controls.answered.values.contains(true) ? .ok : controls.answered.count == 2 ? .noReply : .unknown
         let level = controls.levels[vcp]
@@ -131,14 +140,27 @@ final class BrightnessModel {
                 }
             }
             dimmer.recapture(id)
-            dimmer.apply(controls.canDim ? store.settings[controls.key].softwareDim ?? 1 : 1, to: id)
+            dim(id, controls)
         }
     }
 
     // MARK: Monitor sliders
 
     func setDragging(_ on: Bool, _ vcp: VCP, on id: CGDirectDisplayID) {
-        if on { monitors[id]?.dragging.insert(vcp) } else { monitors[id]?.dragging.remove(vcp) }
+        guard let controls = monitors[id] else { return }
+        if on {
+            controls.dragging.insert(vcp)
+            // The color profile can have changed since it was dimmed.
+            if vcp == .brightness { dimmer.recapture(id) }
+        } else {
+            if vcp == .brightness { endDrag(controls) }
+            controls.dragging.remove(vcp)
+        }
+    }
+
+    private func endDrag(_ controls: MonitorControls) {
+        guard controls.dragging.remove(.brightness) != nil, let brightness = controls.brightness else { return }
+        saveDim(slider: brightness, controls.key)
     }
 
     func setContrast(_ percent: Int, on id: CGDirectDisplayID) {
@@ -158,10 +180,10 @@ final class BrightnessModel {
         let value = min(max(value, 0), 100)
         controls.moves[.brightness, default: 0] += 1
         controls.brightness = value
-        let target = CombinedBrightness(slider: value)
-        saveDim(target.dim < 1 ? target.dim : nil, controls.key)
-        if target.dim == 1 || controls.canDim { dimmer.apply(target.dim, to: id) }
-        let raw = Int((target.backlight * Double(level.max)).rounded())
+        if !controls.dragging.contains(.brightness) { saveDim(slider: value, controls.key) }
+        dim(id, controls)
+        var raw = Int((CombinedBrightness(slider: value).backlight * Double(level.max)).rounded())
+        if raw <= controls.floor { raw = 0 }
         guard raw != level.raw else { return }
         controls.levels[.brightness]?.raw = raw
         controls.canDim = false
@@ -169,8 +191,34 @@ final class BrightnessModel {
         ddc.set(.brightness, raw: 0, on: id) { [weak self, weak controls] in
             guard let self, let controls, monitors[id] === controls, controls.levels[.brightness]?.raw == 0 else { return }
             controls.canDim = true
-            redim(id, controls)
+            dim(id, controls)
+            findFloor(id, controls)
         }
+    }
+
+    // Some monitors stop above 0. Two equal answers, so a fade isn't taken for the floor.
+    private func findFloor(_ id: CGDirectDisplayID, _ controls: MonitorControls, last: Int? = nil, tries: Int = 5) {
+        controls.findingFloor = true
+        ddc.read(.brightness, on: id) { [weak self, weak controls] reply in
+            guard let controls else { return }
+            controls.findingFloor = false
+            guard let self, monitors[id] === controls, controls.levels[.brightness]?.raw == 0,
+                  case .value(let current, let max) = reply else { return }
+            guard current == 0 || current == last else {
+                if tries > 1 { findFloor(id, controls, last: current, tries: tries - 1) }
+                return
+            }
+            // Far above 0 it ignored the write instead.
+            guard current * 4 <= max else { return }
+            controls.floor = controls.floor == 0 ? current : min(controls.floor, current)
+            let floor = controls.floor == 0 ? nil : controls.floor
+            if store.settings[controls.key].backlightFloor != floor { store.update(controls.key) { $0.backlightFloor = floor } }
+        }
+    }
+
+    private func saveDim(slider: Double, _ key: DisplayKey) {
+        let dim = CombinedBrightness(slider: slider).dim
+        saveDim(dim < 1 ? dim : nil, key)
     }
 
     private func saveDim(_ dim: Double?, _ key: DisplayKey) {
@@ -178,14 +226,28 @@ final class BrightnessModel {
         store.update(key) { $0.softwareDim = dim }
     }
 
-    private func redim() {
-        for (id, controls) in monitors where controls.canDim { redim(id, controls) }
+    // MARK: Dimming
+
+    private func wantedDim(_ controls: MonitorControls) -> Double {
+        guard controls.canDim else { return 1 }
+        return controls.brightness.map { CombinedBrightness(slider: $0).dim } ?? store.settings[controls.key].softwareDim ?? 1
     }
 
-    private func redim(_ id: CGDirectDisplayID, _ controls: MonitorControls) {
-        guard let dim = store.settings[controls.key].softwareDim else { return }
-        dimmer.recapture(id)
-        dimmer.apply(dim, to: id)
+    private func dim(_ id: CGDirectDisplayID, _ controls: MonitorControls) {
+        if !dimmer.apply(wantedDim(controls), to: id) { redimSoon() }
+    }
+
+    private func redim(settled: Bool) {
+        dimmer.apply(monitors.mapValues(wantedDim), settled: settled)
+    }
+
+    // macOS can reset gamma again while the displays settle, and a failed change gets one more try.
+    private func redimSoon() {
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(DDCController.settleTime))
+            if !Task.isCancelled { self?.redim(settled: true) }
+        }
     }
 
     // MARK: Built-in display
