@@ -1,7 +1,7 @@
 # dispeek
 
-A small macOS menu bar app for your external monitor: sharp HiDPI scaling, resolution and refresh rate,
-hardware brightness, and nothing else.
+A small macOS menu bar app for your external monitor: resolution and refresh rate that stay put,
+with HiDPI scaling and hardware brightness planned.
 
 > Early, v0.1. Resolution and refresh rate work today; brightness and HiDPI setup are still to come.
 
@@ -17,7 +17,8 @@ hardware brightness, and nothing else.
 
 ## Planned
 
-- Its own HiDPI sizes like "looks like 1920×1080" on a 1440p monitor.
+- Its own HiDPI sizes like "looks like 1920×1080" on a 1440p monitor (asks for your admin password once,
+  through the standard macOS prompt).
 - Hardware brightness and contrast over DDC, from the menu bar or the brightness keys.
 - Presets like "Big text" and "More space".
 
@@ -36,8 +37,7 @@ dispeek mode <size> [--hidpi|--lodpi] [--hz <rate>] [--display <name|id>]
 ## What it never does
 
 - Change the built-in display.
-- Run anything as root in the background. Setting up HiDPI asks for your password once, through the
-  standard macOS prompt, to write one display override file.
+- Run anything as root in the background.
 - Connect to the internet.
 - Poll in the background.
 
