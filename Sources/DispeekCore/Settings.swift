@@ -1,0 +1,40 @@
+import Foundation
+
+public struct DisplaySettings: Codable, Equatable, Sendable {
+    public var savedMode: ModeChoice? = nil
+    public var keepMode = true
+    public var favorites: [LogicalSize]? = nil
+    public var showAllSizes = false
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        savedMode = try c.decodeIfPresent(ModeChoice.self, forKey: .savedMode)
+        keepMode = try c.decodeIfPresent(Bool.self, forKey: .keepMode) ?? true
+        favorites = try c.decodeIfPresent([LogicalSize].self, forKey: .favorites)
+        showAllSizes = try c.decodeIfPresent(Bool.self, forKey: .showAllSizes) ?? false
+    }
+}
+
+public struct AppSettings: Codable, Equatable, Sendable {
+    public var displays: [String: DisplaySettings] = [:]
+
+    public init() {}
+
+    public subscript(key: DisplayKey) -> DisplaySettings {
+        get { displays[key.description] ?? DisplaySettings() }
+        set { displays[key.description] = newValue }
+    }
+
+    public static func decode(_ data: Data?) -> AppSettings {
+        guard let data, let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else { return AppSettings() }
+        return settings
+    }
+
+    public func encoded() -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return (try? encoder.encode(self)) ?? Data()
+    }
+}

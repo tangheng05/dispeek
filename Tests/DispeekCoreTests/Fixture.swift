@@ -8,9 +8,15 @@ enum Fixture {
         let modes: [DisplayModeInfo]
     }
 
-    static func catalog() throws -> ModeCatalog {
+    private static func load() throws -> File {
         let url = try #require(Bundle.module.url(forResource: "vx2756-hdmi-modes", withExtension: "json", subdirectory: "Fixtures"))
-        let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
-        return ModeCatalog(modes: file.modes, currentID: file.currentModeID)
+        return try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+    }
+
+    static func modes() throws -> [DisplayModeInfo] { try load().modes }
+
+    static func catalog(currentID: Int32? = nil) throws -> ModeCatalog {
+        let file = try load()
+        return ModeCatalog(modes: file.modes, currentID: currentID ?? file.currentModeID)
     }
 }
