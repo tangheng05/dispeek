@@ -15,6 +15,10 @@ public struct LogicalSize: Hashable, Codable, Comparable, CustomStringConvertibl
         self.init(w, h)
     }
 
+    func scaled(by factor: Double) -> LogicalSize {
+        LogicalSize(Int((Double(width) * factor).rounded()), Int((Double(height) * factor).rounded()))
+    }
+
     public var description: String { "\(width)×\(height)" }
 
     public static func < (a: LogicalSize, b: LogicalSize) -> Bool {

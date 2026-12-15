@@ -28,11 +28,12 @@ public enum CLICommand: Equatable, Sendable {
     case hidpi(HiDPIAction, sizes: [LogicalSize]?, display: String?)
     case brightness(ValueChange?, display: String?)
     case contrast(ValueChange?, display: String?)
+    case preset(String?, display: String?)
     case help
     case version
 
     public static let usage = """
-        dispeek controls your external monitor: resolution, refresh rate, HiDPI sizes, brightness and contrast.
+        dispeek controls your external monitor: resolution, refresh rate, HiDPI sizes, brightness, contrast and presets.
 
         Usage:
           dispeek list [--json]                              List external displays
@@ -47,6 +48,7 @@ public enum CLICommand: Equatable, Sendable {
                                                              Show or set the monitor's brightness
           dispeek contrast [<0-100>|+<n>|-<n>] [--display <name|id>]
                                                              Show or set the monitor's contrast
+          dispeek preset [<name>] [--display <name|id>]      List presets, or apply one
 
         Options:
           --display <name|id>  Only needed with more than one external display
@@ -57,7 +59,7 @@ public enum CLICommand: Equatable, Sendable {
         switch first {
         case "-h", "--help", "help": return .help
         case "-v", "--version", "version": return .version
-        case "list", "status", "modes", "mode", "hidpi", "brightness", "contrast": break
+        case "list", "status", "modes", "mode", "hidpi", "brightness", "contrast", "preset": break
         default: throw UsageError("Unknown command \"\(first)\".")
         }
 
@@ -124,6 +126,10 @@ public enum CLICommand: Equatable, Sendable {
             }
             if let extra = positional.dropFirst().first { throw UsageError("Unexpected argument \"\(extra)\".") }
             return first == "brightness" ? .brightness(change, display: display) : .contrast(change, display: display)
+        }
+        if first == "preset" {
+            guard positional.count <= 1 else { throw UsageError("preset takes one name; quote names with spaces.") }
+            return .preset(positional.first, display: display)
         }
         if first == "hidpi" {
             guard let text = positional.first, let action = HiDPIAction(rawValue: text) else {

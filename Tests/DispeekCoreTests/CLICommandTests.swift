@@ -94,4 +94,10 @@ import Testing
             #expect(throws: UsageError("brightness needs 0-100, +n or -n.")) { try CLICommand.parse(["brightness", bad]) }
         }
     }
+
+    @Test func parsesPreset() throws {
+        #expect(try CLICommand.parse(["preset"]) == .preset(nil, display: nil))
+        #expect(try CLICommand.parse(["preset", "big", "--display", "VX"]) == .preset("big", display: "VX"))
+        #expect(throws: UsageError("preset takes one name; quote names with spaces.")) { try CLICommand.parse(["preset", "Big", "text"]) }
+    }
 }

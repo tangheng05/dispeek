@@ -22,9 +22,9 @@ enum CLI {
             print(CLICommand.usage)
             exit(0)
         case .brightness(let change, let query):
-            control(.brightness, "brightness", change, query, store)
+            control(.brightness, change, query, store)
         case .contrast(let change, let query):
-            control(.contrast, "contrast", change, query, store)
+            control(.contrast, change, query, store)
         case .hidpi(let action, let sizes, let query):
             let display = pick(query, DisplaySystem.externalDisplays())
             let note = "Unplug and replug it (or restart) to apply."
@@ -92,29 +92,51 @@ enum CLI {
         case .mode(let size, let density, let rate, let query):
             let display = pick(query, DisplaySystem.externalDisplays())
             let catalog = DisplaySystem.catalog(for: display.id)
-            let target: DisplayModeInfo
-            switch catalog.resolve(size: size, hidpi: density.map { $0 == .hidpi }, rate: rate) {
-            case .success(let mode): target = mode
-            case .failure(let error): fail(message(for: error, display: display, catalog: catalog, size: size, hidpi: density.map { $0 == .hidpi }), .unsupported)
+            let target = resolve(size, hidpi: density.map { $0 == .hidpi }, rate, on: display, catalog)
+            print("\(display.name)  \(Format.choice(switchMode(of: display, to: target, store)))")
+            exit(0)
+        case .preset(let name, let query):
+            let display = pick(query, DisplaySystem.externalDisplays())
+            let catalog = DisplaySystem.catalog(for: display.id)
+            let presets = store.settings[display.key].shownPresets(in: catalog)
+            if let name { apply(name, of: presets, to: display, catalog, store) }
+            print(display.name)
+            if presets.isEmpty { print("No presets.") }
+            let slider = sliders(for: presets, display, store)
+            for preset in presets {
+                let active = preset.isActive(in: catalog, brightness: slider.brightness, contrast: slider.contrast)
+                print("\(active ? "*" : " ") \(preset.name)  \(preset.summary())")
             }
-            do {
-                try DisplaySystem.apply(target, to: display.id)
-            } catch {
-                let hint = error == .modeNotFound ? " Run `dispeek modes` and try again." : ""
-                fail(error.message(for: display) + hint, .unsupported)
-            }
-            let wanted = Format.choice(target.choice)
-            guard let actual = DisplaySystem.catalog(for: display.id).current else {
-                fail("Asked for \(wanted), but \(display.name)'s mode can't be read now.", .unsupported)
-            }
-            guard actual.choice == target.choice else {
-                fail("Asked for \(wanted), but \(display.name) is at \(Format.choice(actual.choice)) now.", .unsupported)
-            }
-            store.update(display.key) { $0.savedMode = actual.choice }
-            SettingsStore.appDefaults.synchronize()
-            print("\(display.name)  \(Format.choice(actual.choice))")
             exit(0)
         }
+    }
+
+    private static func resolve(_ size: LogicalSize, hidpi: Bool?, _ rate: RefreshRate?, on display: ExternalDisplay,
+                                _ catalog: ModeCatalog) -> DisplayModeInfo {
+        switch catalog.resolve(size: size, hidpi: hidpi, rate: rate) {
+        case .success(let mode): return mode
+        case .failure(let error): fail(message(for: error, display: display, catalog: catalog, size: size, hidpi: hidpi), .unsupported)
+        }
+    }
+
+    private static func switchMode(of display: ExternalDisplay, to target: DisplayModeInfo, _ store: SettingsStore,
+                                   alreadyThere: Bool = false) -> ModeChoice {
+        do {
+            if !alreadyThere { try DisplaySystem.apply(target, to: display.id) }
+        } catch {
+            let hint = error == .modeNotFound ? " Run `dispeek modes` and try again." : ""
+            fail(error.message(for: display) + hint, .unsupported)
+        }
+        let wanted = Format.choice(target.choice)
+        guard let actual = DisplaySystem.catalog(for: display.id).current else {
+            fail("Asked for \(wanted), but \(display.name)'s mode can't be read now.", .unsupported)
+        }
+        guard actual.choice == target.choice else {
+            fail("Asked for \(wanted), but \(display.name) is at \(Format.choice(actual.choice)) now.", .unsupported)
+        }
+        store.update(display.key) { $0.savedMode = actual.choice }
+        SettingsStore.appDefaults.synchronize()
+        return actual.choice
     }
 
     private static var appBundle: Bundle? {
@@ -133,48 +155,109 @@ enum CLI {
         })
     }
 
-    private static func control(_ vcp: VCP, _ name: String, _ change: ValueChange?, _ query: String?,
-                                _ store: SettingsStore) -> Never {
-        let displays = DisplaySystem.externalDisplays()
-        let display = pick(query, displays)
-        let ids = displays.map(\.id)
-        let ddc = DDCController(transport: { DDCChannel.channels(for: ids)[$0] }, safeMode: false)
-
-        func read() -> (raw: Int, max: Int) {
-            var reply: DDCReply?
-            ddc.read(vcp, on: display.id) { reply = $0 }
-            while reply == nil { RunLoop.main.run(mode: .default, before: .distantFuture) }
-            switch reply {
-            case .value(let current, let max): return (current, max)
-            case .unsupported: fail("\(display.name) doesn't support \(name) over DDC.", .unsupported)
-            default: fail("\(display.name) doesn't answer brightness commands on this connection.", .unsupported)
-            }
+    private static func apply(_ name: String, of presets: [Preset], to display: ExternalDisplay, _ catalog: ModeCatalog,
+                              _ store: SettingsStore) -> Never {
+        guard let preset = Preset.find(name, in: presets) else {
+            fail(presets.isEmpty ? "\(display.name) has no presets."
+                : "No single preset matches \"\(name)\". Presets: \(presets.map(\.name).joined(separator: ", ")).", .notFound)
         }
+        let ddc = controller()
+        if let size = preset.size {
+            let mode = resolve(size, hidpi: preset.hidpi, preset.rate, on: display, catalog)
+            let alreadyThere = mode.choice == catalog.current?.choice
+            print("\(display.name)  \(Format.choice(switchMode(of: display, to: mode, store, alreadyThere: alreadyThere)))")
+            // Waits until the monitor answers again.
+            if !alreadyThere { ddc.displaysChanged([display.id]) }
+        } else {
+            print(display.name)
+        }
+        if let brightness = preset.brightness {
+            let now = level(.brightness, of: display, ddc)
+            show(.brightness, set(.brightness, to: CombinedBrightness(slider: Double(brightness)).raw(max: now.max), from: now, on: display, ddc, store))
+            if Double(brightness) <= CombinedBrightness.split { print("The backlight is at its lowest. Dimming further needs the app.") }
+        }
+        if let contrast = preset.contrast {
+            let now = level(.contrast, of: display, ddc)
+            show(.contrast, set(.contrast, to: DDCPacket.raw(contrast, max: now.max), from: now, on: display, ddc, store))
+        }
+        exit(0)
+    }
 
-        var now = read()
+    // What the app's sliders would show.
+    private static func sliders(for presets: [Preset], _ display: ExternalDisplay, _ store: SettingsStore) -> (brightness: Double?, contrast: Int?) {
+        let ddc = controller()
+        var sliders: (brightness: Double?, contrast: Int?)
+        if presets.contains(where: { $0.brightness != nil }), case .value(let raw, let max) = read(.brightness, of: display, ddc) {
+            let settings = store.settings[display.key]
+            let lit = raw > settings.backlightFloor ?? 0
+            sliders.brightness = CombinedBrightness.slider(backlightPercent: lit ? DDCPacket.percent(raw, max: max) : 0,
+                                                           dim: lit ? 1 : settings.softwareDim ?? 1)
+        }
+        if presets.contains(where: { $0.contrast != nil }), case .value(let raw, let max) = read(.contrast, of: display, ddc) {
+            sliders.contrast = DDCPacket.percent(raw, max: max)
+        }
+        return sliders
+    }
+
+    private static func control(_ vcp: VCP, _ change: ValueChange?, _ query: String?, _ store: SettingsStore) -> Never {
+        let display = pick(query, DisplaySystem.externalDisplays())
+        let ddc = controller()
+        var now = level(vcp, of: display, ddc)
         if let change {
             let target = switch change {
             case .set(let value): DDCPacket.raw(value, max: now.max)
             case .up(let step): DDCPacket.step(raw: now.raw, by: step, max: now.max)
             case .down(let step): DDCPacket.step(raw: now.raw, by: -step, max: now.max)
             }
-            let old = now.raw
-            let floor = vcp == .brightness ? store.settings[display.key].backlightFloor ?? 0 : 0
-            ddc.set(vcp, raw: target, on: display.id)
-            now = read()
-            // Some monitors fade to the new value.
-            for _ in 0..<3 where !DDCPacket.took(target: target, old: old, actual: now.raw, floor: floor) {
-                usleep(200_000)
-                now = read()
-            }
-            guard DDCPacket.took(target: target, old: old, actual: now.raw, floor: floor) else {
-                fail("\(display.name) didn't take the change. \(name.capitalized) is \(DDCPacket.percent(now.raw, max: now.max)) %.", .unsupported)
-            }
-            DistributedNotificationCenter.default().postNotificationName(
-                Notification.Name(Dispeek.controlsChanged), object: nil, userInfo: nil, deliverImmediately: true)
+            now = set(vcp, to: target, from: now, on: display, ddc, store)
         }
-        print("\(name.capitalized): \(DDCPacket.percent(now.raw, max: now.max)) %")
+        show(vcp, now)
         exit(0)
+    }
+
+    // All displays, so identical monitors can be told apart.
+    private static func controller() -> DDCController {
+        DDCController(transport: { DDCChannel.channels(for: DisplaySystem.externalIDs())[$0] }, safeMode: false)
+    }
+
+    private static func read(_ vcp: VCP, of display: ExternalDisplay, _ ddc: DDCController) -> DDCReply {
+        var reply: DDCReply?
+        ddc.read(vcp, on: display.id) { reply = $0 }
+        while true {
+            if let reply { return reply }
+            RunLoop.main.run(mode: .default, before: .distantFuture)
+        }
+    }
+
+    private static func level(_ vcp: VCP, of display: ExternalDisplay, _ ddc: DDCController) -> (raw: Int, max: Int) {
+        switch read(vcp, of: display, ddc) {
+        case .value(let current, let max): return (current, max)
+        case .unsupported: fail("\(display.name) doesn't support \(vcp) over DDC.", .unsupported)
+        case .invalid: fail("\(display.name) doesn't answer brightness commands on this connection.", .unsupported)
+        }
+    }
+
+    // Returns the monitor's own answer after the change.
+    private static func set(_ vcp: VCP, to target: Int, from old: (raw: Int, max: Int), on display: ExternalDisplay,
+                            _ ddc: DDCController, _ store: SettingsStore) -> (raw: Int, max: Int) {
+        let floor = vcp == .brightness ? store.settings[display.key].backlightFloor ?? 0 : 0
+        ddc.set(vcp, raw: target, on: display.id)
+        var now = level(vcp, of: display, ddc)
+        // Some monitors fade to the new value.
+        for _ in 0..<3 where !DDCPacket.took(target: target, old: old.raw, actual: now.raw, floor: floor) {
+            usleep(200_000)
+            now = level(vcp, of: display, ddc)
+        }
+        guard DDCPacket.took(target: target, old: old.raw, actual: now.raw, floor: floor) else {
+            fail("\(display.name) didn't take the change. \("\(vcp)".capitalized) is \(DDCPacket.percent(now.raw, max: now.max)) %.", .unsupported)
+        }
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name(Dispeek.controlsChanged), object: nil, userInfo: nil, deliverImmediately: true)
+        return now
+    }
+
+    private static func show(_ vcp: VCP, _ level: (raw: Int, max: Int)) {
+        print("\("\(vcp)".capitalized): \(DDCPacket.percent(level.raw, max: level.max)) %")
     }
 
     private static func runOverride(_ display: ExternalDisplay, _ store: SettingsStore,

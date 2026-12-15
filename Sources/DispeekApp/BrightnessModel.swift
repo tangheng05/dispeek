@@ -23,6 +23,8 @@ final class MonitorControls {
     @ObservationIgnored fileprivate var answered: [VCP: Bool] = [:]
     @ObservationIgnored fileprivate var moves: [VCP: Int] = [:]
     @ObservationIgnored fileprivate var dragging: Set<VCP> = []
+    // From a preset, until the monitor first answers.
+    @ObservationIgnored fileprivate var wanted: [VCP: Int] = [:]
     // A read came in during a drag, so another one follows it.
     @ObservationIgnored fileprivate var readMissed = false
     // Only with the backlight at 0 and a slider to undo it; a new monitor gets the benefit of the doubt.
@@ -160,6 +162,7 @@ final class BrightnessModel {
             dimmer.recapture(id)
             dim(id, controls)
         }
+        if let percent = controls.wanted.removeValue(forKey: vcp) { move(vcp, to: percent, on: id) }
     }
 
     // MARK: Monitor sliders
@@ -185,6 +188,26 @@ final class BrightnessModel {
         controls.dragging.forEach { endDrag(controls, $0) }
     }
 
+    // DDC waits by itself while a mode switch settles.
+    func apply(_ preset: Preset, on id: CGDirectDisplayID) {
+        guard let controls = monitors[id] else { return }
+        for (vcp, percent) in [(VCP.brightness, preset.brightness), (.contrast, preset.contrast)] {
+            guard let percent else { continue }
+            if controls.answered[vcp] == nil { controls.wanted[vcp] = percent } else { move(vcp, to: percent, on: id) }
+        }
+    }
+
+    private func move(_ vcp: VCP, to percent: Int, on id: CGDirectDisplayID) {
+        switch vcp {
+        case .brightness:
+            // Like at the start of a drag: the color profile can have changed.
+            dimmer.recapture(id)
+            setBrightness(Double(percent), on: id)
+        case .contrast:
+            setContrast(percent, on: id)
+        }
+    }
+
     func setContrast(_ percent: Int, on id: CGDirectDisplayID) {
         guard let controls = monitors[id], let level = controls.levels[.contrast] else { return }
         let percent = min(max(percent, 0), 100)
@@ -204,7 +227,7 @@ final class BrightnessModel {
         controls.brightness = value
         if !controls.dragging.contains(.brightness) { saveDim(slider: value, controls.key) }
         dim(id, controls)
-        var raw = Int((CombinedBrightness(slider: value).backlight * Double(level.max)).rounded())
+        var raw = CombinedBrightness(slider: value).raw(max: level.max)
         if raw <= controls.floor { raw = 0 }
         guard raw != level.raw else { return }
         controls.levels[.brightness]?.raw = raw

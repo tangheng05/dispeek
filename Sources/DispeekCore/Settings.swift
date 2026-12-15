@@ -8,6 +8,8 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
     public var softwareDim: Double? = nil
     // The monitor's raw brightness after it was set to 0, if it stops above that.
     public var backlightFloor: Int? = nil
+    // Nil until the user changes the defaults; empty once they deleted all.
+    public var presets: [Preset]? = nil
 
     public init() {}
 
@@ -19,6 +21,7 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
         showAllSizes = try c.decodeIfPresent(Bool.self, forKey: .showAllSizes) ?? false
         softwareDim = try c.decodeIfPresent(Double.self, forKey: .softwareDim)
         backlightFloor = try c.decodeIfPresent(Int.self, forKey: .backlightFloor)
+        presets = try c.decodeIfPresent([Preset].self, forKey: .presets)
     }
 }
 

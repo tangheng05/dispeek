@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import DispeekCore
 import SwiftUI
 
 // `DispeekApp --snapshots <dir>` renders the popover and the keep-or-revert panel with sample data, without touching the real display or settings.
@@ -15,12 +16,21 @@ enum Snapshots {
         noDDC.loadSample(ddc: false)
         let empty = AppModel()
         empty.loadSample(external: false)
+        let presets = AppModel()
+        presets.loadSample(presets: [
+            Preset(name: "Work", size: LogicalSize(1920, 1080), hidpi: true, brightness: 62, contrast: 70),
+            Preset(name: "Night", brightness: 15),
+            Preset(name: "Photos", size: LogicalSize(2560, 1440), hidpi: false, rate: RefreshRate(hz: 60), brightness: 80, contrast: 75),
+            Preset(name: "Old monitor", size: LogicalSize(3008, 1692), hidpi: true),
+        ], notice: "\"Old monitor\" needs 3008 × 1692 HiDPI, which VX2756-2K-PRO doesn't offer right now.")
         let shots: [(String, AppModel, Bool, NSAppearance.Name)] = [
             ("popover", sample, false, .darkAqua),
             ("popover-light", sample, false, .aqua),
             ("popover-expanded", sample, true, .darkAqua),
             ("popover-expanded-light", sample, true, .aqua),
             ("popover-expanded-foreign", foreign, true, .darkAqua),
+            ("popover-presets", presets, false, .darkAqua),
+            ("popover-presets-light", presets, false, .aqua),
             ("popover-no-ddc", noDDC, false, .darkAqua),
             ("popover-empty", empty, false, .darkAqua),
         ]

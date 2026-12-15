@@ -202,6 +202,7 @@ private struct DisplaySection: View {
                 if let current = state.catalog.current {
                     refreshRate(current)
                 }
+                PresetList(state: state, model: model)
                 if let notice = state.notice {
                     Note(notice)
                 }
@@ -393,8 +394,62 @@ private struct DisplaySection: View {
     }
 }
 
+// Its own view, so a drag doesn't redraw the rest of the section.
+private struct PresetList: View {
+    let state: DisplayState
+    let model: AppModel
+
+    var body: some View {
+        let presets = state.presets
+        if !presets.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Presets")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, inset)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(presets) { preset in
+                    let summary = preset.summary(\.shown)
+                    CheckRow(title: preset.name, detail: preset.sizeText(\.shown) ?? summary, checked: state.isActive(preset)) {
+                        model.apply(preset, on: state.id)
+                    }
+                    .help(summary)
+                    .accessibilityLabel("\(preset.name), \(preset.summary(\.spoken))")
+                }
+            }
+        }
+    }
+}
+
+private struct CheckRow: View {
+    static let height: CGFloat = 24
+    let title: String
+    let detail: String
+    let checked: Bool
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        Button { action() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .fontWeight(.semibold)
+                    .frame(width: 20)
+                    .opacity(checked ? 1 : 0)
+                Text(title)
+                    .layoutPriority(1)
+                Spacer(minLength: 12)
+                Text(detail)
+                    .foregroundStyle(.secondary)
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+        }
+        .buttonStyle(RowStyle(height: Self.height))
+        .accessibilityAddTraits(checked ? .isSelected : [])
+    }
+}
+
 private struct SizeList: View {
-    static let rowHeight: CGFloat = 24
     let options: [SizeOption]
     let showAll: Bool
     let select: (SizeOption) -> Void
@@ -405,27 +460,14 @@ private struct SizeList: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(options) { option in
-                        Button { select(option) } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "checkmark")
-                                    .fontWeight(.semibold)
-                                    .frame(width: 20)
-                                    .opacity(option.isCurrent ? 1 : 0)
-                                Text(option.size.shown)
-                                    .monospacedDigit()
-                                Spacer(minLength: 12)
-                                Text(option.hidpi ? "HiDPI" : option.isNative ? "native" : "")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .buttonStyle(RowStyle(height: Self.rowHeight))
-                        .accessibilityLabel(option.size.spoken + (option.hidpi ? ", HiDPI" : option.isNative ? ", native" : ""))
-                        .accessibilityAddTraits(option.isCurrent ? .isSelected : [])
-                        .id(option.id)
+                        CheckRow(title: option.size.shown, detail: option.hidpi ? "HiDPI" : option.isNative ? "native" : "",
+                                 checked: option.isCurrent) { select(option) }
+                            .accessibilityLabel(option.size.spoken + (option.hidpi ? ", HiDPI" : option.isNative ? ", native" : ""))
+                            .id(option.id)
                     }
                 }
             }
-            .frame(height: min(CGFloat(options.count) * Self.rowHeight, 260))
+            .frame(height: min(CGFloat(options.count) * CheckRow.height, 260))
             .scrollBounceBehavior(.basedOnSize)
             .onAppear { if let current { proxy.scrollTo(current, anchor: .center) } }
             .onChange(of: showAll) { if let current { proxy.scrollTo(current, anchor: .center) } }

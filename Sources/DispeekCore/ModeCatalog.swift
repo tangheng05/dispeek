@@ -96,8 +96,6 @@ public struct ModeCatalog: Sendable {
     }
 
     public static func defaultFavorites(native: LogicalSize) -> [LogicalSize] {
-        [0.625, 0.75, 0.8, 0.9].map { f in
-            LogicalSize(Int((Double(native.width) * f).rounded()), Int((Double(native.height) * f).rounded()))
-        }
+        [0.625, 0.75, 0.8, 0.9].map(native.scaled)
     }
 }

@@ -17,6 +17,9 @@ public struct CombinedBrightness: Equatable, Sendable {
         }
     }
 
+    // The backlight as the monitor's own value.
+    public func raw(max: Int) -> Int { Int((backlight * Double(max)).rounded()) }
+
     public static func slider(backlightPercent: Int, dim: Double) -> Double {
         if dim < 1 { return (min(max(dim, 0.25), 1) - 0.25) / 0.75 * split }
         return split + Double(min(max(backlightPercent, 0), 100)) / 100 * (100 - split)

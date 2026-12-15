@@ -29,7 +29,7 @@ final class AppModel {
     private(set) var loginNotice: String?
 
     @ObservationIgnored let ddc: DDCController
-    @ObservationIgnored private let brightness: BrightnessModel
+    @ObservationIgnored let brightness: BrightnessModel
     @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private var monitor: DisplayMonitor?
     @ObservationIgnored private var asleep = (mac: false, screens: false) {
@@ -238,23 +238,25 @@ final class AppModel {
     }
 
     // A new refresh rate only counts once the user keeps it; until then the last confirmed mode stays saved.
-    private func pick(_ target: DisplayModeInfo?, on state: DisplayState) {
+    // Returns whether the display now runs the target.
+    @discardableResult
+    func pick(_ target: DisplayModeInfo?, on state: DisplayState) -> Bool {
         guard let target, let current = state.catalog.current?.choice else {
-            switchMode(of: state, to: target, save: true)
-            return
+            return switchMode(of: state, to: target, save: true)
         }
-        guard target.choice != current else { return }
+        guard target.choice != current else { return true }
         let open = pending(on: state.id)
         let confirmed = open?.previous ?? current
         if target.choice == confirmed || (open == nil && !RevertCountdown.isNeeded(from: confirmed, to: target.choice)) {
-            if switchMode(of: state, to: target, save: true), open != nil { endCountdown() }
-            return
+            guard switchMode(of: state, to: target, save: true) else { return false }
+            if open != nil { endCountdown() }
+            return true
         }
         // One question at a time.
         if countdown != nil, open == nil { revertPending() }
-        if switchMode(of: state, to: target, save: false) {
-            startCountdown(previous: confirmed, proposed: target.choice, on: state.id)
-        }
+        guard switchMode(of: state, to: target, save: false) else { return false }
+        startCountdown(previous: confirmed, proposed: target.choice, on: state.id)
+        return true
     }
 
     private func startCountdown(previous: ModeChoice, proposed: ModeChoice, on id: CGDirectDisplayID) {
@@ -432,12 +434,18 @@ final class AppModel {
         return true
     }
 
-    private func state(of id: CGDirectDisplayID) -> DisplayState? {
+    func state(of id: CGDirectDisplayID) -> DisplayState? {
         displays.first { $0.id == id }
     }
 
+    func show(_ notice: String, on state: DisplayState) {
+        notices[state.display.key] = notice
+        refresh()
+    }
+
     #if DEBUG
-    func loadSample(countdown seconds: Int? = nil, foreign: Bool = false, ddc: Bool = true, external: Bool = true) {
+    func loadSample(countdown seconds: Int? = nil, foreign: Bool = false, ddc: Bool = true, external: Bool = true,
+                    presets: [Preset]? = nil, notice: String? = nil) {
         guard external else { return brightness.loadSample(nil, answers: false) }
         var modes: [DisplayModeInfo] = []
         func add(_ width: Int, _ height: Int, hidpi: Bool, native: Bool = false) {
@@ -455,11 +463,12 @@ final class AppModel {
         let catalog = ModeCatalog(modes: modes, currentID: modes.first { $0.width == 1920 && $0.refreshRate == 144 }?.id)
         var settings = DisplaySettings()
         settings.savedMode = catalog.current?.choice
+        settings.presets = presets
         let display = ExternalDisplay(id: 9_999, key: DisplayKey(vendor: 0x5a63, model: 0x3041, serial: 0x1010101),
                                       name: "VX2756-2K-PRO")
         brightness.loadSample(display, answers: ddc)
         let sizes = [LogicalSize(1920, 1080), LogicalSize(2048, 1152)]
-        displays = [DisplayState(display: display, catalog: catalog, settings: settings, notice: nil,
+        displays = [DisplayState(display: display, catalog: catalog, settings: settings, notice: notice,
                                  hidpi: foreign ? .foreign(sizes) : .ours(sizes), hidpiActive: true,
                                  controls: brightness.controls(for: display))]
         betterDisplayRunning = foreign
