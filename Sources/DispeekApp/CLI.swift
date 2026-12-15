@@ -21,6 +21,8 @@ enum CLI {
         case .help:
             print(CLICommand.usage)
             exit(0)
+        case .brightness, .contrast:
+            fail("Not available yet.", .unsupported)
         case .hidpi(let action, let sizes, let query):
             let display = pick(query, DisplaySystem.externalDisplays())
             let note = "Unplug and replug it (or restart) to apply."

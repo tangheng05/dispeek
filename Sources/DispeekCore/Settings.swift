@@ -5,6 +5,7 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
     public var keepMode = true
     public var favorites: [LogicalSize]? = nil
     public var showAllSizes = false
+    public var softwareDim: Double? = nil
 
     public init() {}
 
@@ -14,6 +15,7 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
         keepMode = try c.decodeIfPresent(Bool.self, forKey: .keepMode) ?? true
         favorites = try c.decodeIfPresent([LogicalSize].self, forKey: .favorites)
         showAllSizes = try c.decodeIfPresent(Bool.self, forKey: .showAllSizes) ?? false
+        softwareDim = try c.decodeIfPresent(Double.self, forKey: .softwareDim)
     }
 }
 

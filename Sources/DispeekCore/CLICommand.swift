@@ -18,17 +18,21 @@ public enum HiDPIAction: String, Sendable {
     case status, install, remove
 }
 
+public enum ValueChange: Equatable, Sendable { case set(Int), up(Int), down(Int) }
+
 public enum CLICommand: Equatable, Sendable {
     case list(json: Bool)
     case status(json: Bool, display: String?)
     case modes(all: Bool, display: String?)
     case mode(size: LogicalSize, density: Density?, rate: RefreshRate?, display: String?)
     case hidpi(HiDPIAction, sizes: [LogicalSize]?, display: String?)
+    case brightness(ValueChange?, display: String?)
+    case contrast(ValueChange?, display: String?)
     case help
     case version
 
     public static let usage = """
-        dispeek controls your external monitor's resolution, refresh rate and HiDPI sizes.
+        dispeek controls your external monitor: resolution, refresh rate, HiDPI sizes, brightness and contrast.
 
         Usage:
           dispeek list [--json]                              List external displays
@@ -39,6 +43,10 @@ public enum CLICommand: Equatable, Sendable {
           dispeek hidpi status|remove [--display <name|id>]  Show or remove dispeek's HiDPI sizes
           dispeek hidpi install [--sizes <list>] [--display <name|id>]
                                                              Add HiDPI sizes, e.g. --sizes 1920x1080,2048x1152
+          dispeek brightness [<0-100>|+<n>|-<n>] [--display <name|id>]
+                                                             Show or set the monitor's brightness
+          dispeek contrast [<0-100>|+<n>|-<n>] [--display <name|id>]
+                                                             Show or set the monitor's contrast
 
         Options:
           --display <name|id>  Only needed with more than one external display
@@ -49,7 +57,7 @@ public enum CLICommand: Equatable, Sendable {
         switch first {
         case "-h", "--help", "help": return .help
         case "-v", "--version", "version": return .version
-        case "list", "status", "modes", "mode", "hidpi": break
+        case "list", "status", "modes", "mode", "hidpi", "brightness", "contrast": break
         default: throw UsageError("Unknown command \"\(first)\".")
         }
 
@@ -86,6 +94,9 @@ public enum CLICommand: Equatable, Sendable {
                     throw UsageError("--display needs a name or id.")
                 }
                 display = value
+            case _ where (first == "brightness" || first == "contrast") && argument.hasPrefix("-")
+                && argument.dropFirst().allSatisfy(\.isNumber) && argument.count > 1:
+                positional.append(argument)
             case _ where argument.hasPrefix("-"):
                 throw UsageError("Unknown option \"\(argument)\".")
             default:
@@ -101,6 +112,19 @@ public enum CLICommand: Equatable, Sendable {
             if let extra = positional.dropFirst().first { throw UsageError("Unexpected argument \"\(extra)\".") }
             if hidpi && lodpi { throw UsageError("Use --hidpi or --lodpi, not both.") }
             return .mode(size: size, density: hidpi ? .hidpi : lodpi ? .lodpi : nil, rate: rate, display: display)
+        }
+        if first == "brightness" || first == "contrast" {
+            var change: ValueChange?
+            if let text = positional.first {
+                let digits = text.hasPrefix("+") || text.hasPrefix("-") ? text.dropFirst() : Substring(text)
+                guard digits.allSatisfy(\.isASCII), let n = Int(digits), n >= 0,
+                      text.hasPrefix("+") || text.hasPrefix("-") || n <= 100 else {
+                    throw UsageError("\(first) needs 0-100, +n or -n.")
+                }
+                change = text.hasPrefix("+") ? .up(n) : text.hasPrefix("-") ? .down(n) : .set(n)
+            }
+            if let extra = positional.dropFirst().first { throw UsageError("Unexpected argument \"\(extra)\".") }
+            return first == "brightness" ? .brightness(change, display: display) : .contrast(change, display: display)
         }
         if first == "hidpi" {
             guard let text = positional.first, let action = HiDPIAction(rawValue: text) else {

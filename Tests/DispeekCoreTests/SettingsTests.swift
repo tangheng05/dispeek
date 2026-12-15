@@ -42,4 +42,13 @@ import Testing
         settings.overrides["5a63-3041"] = OverrideRecord(sha256: "ab", backup: "/b")
         #expect(AppSettings.decode(settings.encoded()) == settings)
     }
+
+    @Test func softwareDimRoundTrips() {
+        var settings = AppSettings()
+        let key = DisplayKey(vendor: 23139, model: 12353, serial: 16843009)
+        settings[key].softwareDim = 0.5
+        #expect(AppSettings.decode(settings.encoded())[key].softwareDim == 0.5)
+        let old = #"{"displays":{"5a63-3041-1010101":{"keepMode":true}}}"#
+        #expect(AppSettings.decode(Data(old.utf8))[key].softwareDim == nil)
+    }
 }

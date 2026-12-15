@@ -78,4 +78,14 @@ import Testing
         #expect(throws: UsageError("--sizes needs sizes like 1920x1080,2048x1152.")) { try CLICommand.parse(["hidpi", "install", "--sizes", "1920x1080,8193x100"]) }
         #expect(throws: UsageError("--sizes needs sizes like 1920x1080,2048x1152.")) { try CLICommand.parse(["hidpi", "install", "--sizes", "4294967296x1"]) }
     }
+
+    @Test func parsesBrightness() throws {
+        #expect(try CLICommand.parse(["brightness"]) == .brightness(nil, display: nil))
+        #expect(try CLICommand.parse(["brightness", "70"]) == .brightness(.set(70), display: nil))
+        #expect(try CLICommand.parse(["contrast", "+10", "--display", "VX"]) == .contrast(.up(10), display: "VX"))
+        #expect(try CLICommand.parse(["brightness", "-5"]) == .brightness(.down(5), display: nil))
+        #expect(throws: UsageError("brightness needs 0-100, +n or -n.")) { try CLICommand.parse(["brightness", "101"]) }
+        #expect(throws: UsageError("brightness needs 0-100, +n or -n.")) { try CLICommand.parse(["brightness", "abc"]) }
+        #expect(throws: UsageError("contrast needs 0-100, +n or -n.")) { try CLICommand.parse(["contrast", "abc"]) }
+    }
 }
