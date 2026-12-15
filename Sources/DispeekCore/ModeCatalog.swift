@@ -33,6 +33,11 @@ public struct ModeCatalog: Sendable {
         usable.first { $0.isNative && !$0.isHiDPI }?.size
     }
 
+    public var hasHiDPIAboveHalf: Bool {
+        guard let native else { return false }
+        return usable.contains { $0.isHiDPI && $0.width * 2 > native.width }
+    }
+
     public func sizeOptions(favorites: [LogicalSize], showAll: Bool) -> [SizeOption] {
         var found: [String: SizeOption] = [:]
         func add(_ size: LogicalSize, _ hidpi: Bool) {

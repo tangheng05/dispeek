@@ -21,8 +21,35 @@ enum CLI {
         case .help:
             print(CLICommand.usage)
             exit(0)
-        case .hidpi:
-            fail("hidpi isn't wired up yet.", .unsupported)
+        case .hidpi(let action, let sizes, let query):
+            let display = pick(query, DisplaySystem.externalDisplays())
+            let note = "Unplug and replug it (or restart) to apply."
+            switch action {
+            case .status:
+                print(display.name)
+                switch OverrideInstaller.state(of: display, store: store) {
+                case .none: print("HiDPI sizes: none")
+                case .ours(let sizes): print("HiDPI sizes: dispeek\(list(sizes))")
+                case .foreign(let sizes): print("HiDPI sizes: another app\(list(sizes))")
+                }
+                print("Active now: \(DisplaySystem.catalog(for: display.id).hasHiDPIAboveHalf ? "yes" : "no")")
+            case .install:
+                guard let sizes = sizes ?? DisplaySystem.catalog(for: display.id).native.map(ModeCatalog.defaultFavorites) else {
+                    fail("Can't tell \(display.name)'s native size.", .unsupported)
+                }
+                let job = runOverride(display, store) { () throws(OverrideFailure) in
+                    try OverrideInstaller.prepareInstall(sizes, for: display, store: store)
+                }
+                print("Added HiDPI sizes for \(display.name). \(note)")
+                if let backup = job.backup { print("BetterDisplay's or another app's file was saved to \(backup).") }
+            case .remove:
+                let job = runOverride(display, store) { () throws(OverrideFailure) in
+                    try OverrideInstaller.prepareRemove(for: display, store: store)
+                }
+                print(job.backup == nil ? "Removed dispeek's HiDPI sizes for \(display.name). \(note)"
+                    : "Put back the previous HiDPI file for \(display.name). \(note)")
+            }
+            exit(0)
         case .version:
             print("dispeek \(appBundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
             exit(0)
@@ -100,6 +127,28 @@ enum CLI {
                 savedMode: withSaved ? settings[display.key].savedMode.map { .init($0) } : nil,
                 keepMode: settings[display.key].keepMode)
         })
+    }
+
+    private static func runOverride(_ display: ExternalDisplay, _ store: SettingsStore,
+                                    _ prepare: () throws(OverrideFailure) -> OverrideJob) -> OverrideJob {
+        do throws(OverrideFailure) {
+            let job = try prepare()
+            if let failure = OverrideInstaller.runAsAdmin(job.shell) {
+                job.discard()
+                throw failure
+            }
+            try OverrideInstaller.finish(job, store: store)
+            SettingsStore.appDefaults.synchronize()
+            return job
+        } catch .cancelled {
+            exit(ExitCode.cancelled.rawValue)
+        } catch {
+            fail(OverrideInstaller.message(for: error, display: display), .unsupported)
+        }
+    }
+
+    private static func list(_ sizes: [LogicalSize]) -> String {
+        sizes.isEmpty ? "" : " (\(sizes.map(\.description).joined(separator: ", ")))"
     }
 
     private static func choice(_ mode: StatusReport.Mode) -> ModeChoice {

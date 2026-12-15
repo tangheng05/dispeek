@@ -21,6 +21,13 @@ private func mode(_ id: Int32, _ w: Int, _ h: Int, hidpi: Bool, hz: Double, nati
             == [LogicalSize(2400, 1350), LogicalSize(2880, 1620), LogicalSize(3072, 1728), LogicalSize(3456, 1944)])
     }
 
+    @Test func hiDPIAboveHalf() throws {
+        #expect(try Fixture.catalog().hasHiDPIAboveHalf)
+        let halfOnly = ModeCatalog(modes: [mode(1, 2560, 1440, hidpi: false, hz: 144, native: true), mode(2, 1280, 720, hidpi: true, hz: 144)], currentID: 1)
+        #expect(!halfOnly.hasHiDPIAboveHalf)
+        #expect(!ModeCatalog(modes: [mode(1, 1920, 1080, hidpi: true, hz: 60)], currentID: nil).hasHiDPIAboveHalf)
+    }
+
     @Test func curatedSizes() throws {
         let catalog = try Fixture.catalog()
         let options = catalog.sizeOptions(favorites: ModeCatalog.defaultFavorites(native: LogicalSize(2560, 1440)), showAll: false)

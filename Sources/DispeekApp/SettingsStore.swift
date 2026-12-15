@@ -26,4 +26,10 @@ final class SettingsStore {
         change(&all[key])
         settings = all
     }
+
+    func updateOverride(_ pair: String, _ record: OverrideRecord?) {
+        var all = settings
+        all.overrides[pair] = record
+        settings = all
+    }
 }
