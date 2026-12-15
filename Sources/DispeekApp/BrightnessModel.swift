@@ -22,6 +22,7 @@ final class MonitorControls {
     @ObservationIgnored fileprivate var levels: [VCP: (raw: Int, max: Int)] = [:]
     @ObservationIgnored fileprivate var answered: [VCP: Bool] = [:]
     @ObservationIgnored fileprivate var moves: [VCP: Int] = [:]
+    @ObservationIgnored fileprivate var brightnessWrites = 0
     @ObservationIgnored fileprivate var dragging: Set<VCP> = []
     // From a preset, until the monitor first answers.
     @ObservationIgnored fileprivate var wanted: [VCP: Int] = [:]
@@ -232,9 +233,13 @@ final class BrightnessModel {
         guard raw != level.raw else { return }
         controls.levels[.brightness]?.raw = raw
         controls.canDim = false
+        controls.brightnessWrites += 1
+        let write = controls.brightnessWrites
         guard raw == 0 else { return ddc.set(.brightness, raw: raw, on: id) }
         ddc.set(.brightness, raw: 0, on: id) { [weak self, weak controls] in
-            guard let self, let controls, monitors[id] === controls, controls.levels[.brightness]?.raw == 0 else { return }
+            // An older 0 that was replaced also reports here, while the backlight can still be up.
+            guard let self, let controls, monitors[id] === controls, controls.levels[.brightness]?.raw == 0,
+                  controls.brightnessWrites == write else { return }
             controls.canDim = true
             dim(id, controls)
             findFloor(id, controls)
