@@ -23,8 +23,10 @@ with its own HiDPI sizes, and brightness and contrast.
   says so.
 - A Brightness slider for the MacBook's built-in display, in its own section at the top.
 - Launch at login, one switch above Quit.
-- Reads brightness when a monitor connects and when you open the popover. It never changes it by itself at
-  launch or wake. Hold Shift while dispeek starts to turn brightness control off for that session.
+- Reads brightness when a monitor connects, when you open the popover, after a `dispeek` command changes it,
+  and once more when the screens wake if the monitor didn't answer. dispeek never changes the monitor's own
+  brightness by itself. If you had dimmed below the mark, that dimming comes back after launch, replug and
+  wake. Hold Shift while dispeek starts to turn brightness control off for that session.
 
 Adding HiDPI sizes asks for your admin password, backs up another app's file to
 `~/Library/Application Support/dispeek/backups` first (Remove puts it back), and takes effect after you
@@ -54,7 +56,9 @@ dispeek contrast [<0-100>|+<n>|-<n>] [--display <name|id>]
                                                    Show or set the monitor's contrast
 ```
 
-`brightness` only changes the monitor's own backlight; it doesn't dim below it.
+`brightness` only changes the monitor's own backlight; it doesn't dim below it. The popover's percentages
+cover both parts, so they differ from the command's, which is the monitor's own backlight (62 % in the
+popover is about 49 % there).
 
 `--display` is only needed with more than one external display. To get the command:
 `ln -s /Applications/Dispeek.app/Contents/MacOS/DispeekApp /usr/local/bin/dispeek`.
