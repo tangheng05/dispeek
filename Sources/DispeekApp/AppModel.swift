@@ -33,7 +33,11 @@ final class AppModel {
     @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private var monitor: DisplayMonitor?
     @ObservationIgnored private var asleep = (mac: false, screens: false) {
-        didSet { ddc.setAsleep(asleep.mac || asleep.screens) }
+        didSet { holdDDC() }
+    }
+    // Monitors don't answer during a mode switch.
+    @ObservationIgnored private var switching = false {
+        didSet { holdDDC() }
     }
     @ObservationIgnored private var loginRequested = false
     // Kept apart from `displays`, so a refresh doesn't drop them.
@@ -316,6 +320,10 @@ final class AppModel {
         refresh()
     }
 
+    private func holdDDC() {
+        ddc.setHeld(asleep.mac || asleep.screens || switching)
+    }
+
     private func displaysChanged(_ event: DisplayEvent) {
         var displays = DisplaySystem.externalDisplays()
         var new: Set<CGDirectDisplayID> = []
@@ -397,6 +405,8 @@ final class AppModel {
         defer { refresh() }
         // Set first: the display's callback can arrive during the switch.
         expected[key] = target.choice
+        switching = true
+        defer { switching = false }
         do {
             try DisplaySystem.apply(target, to: state.id)
         } catch {

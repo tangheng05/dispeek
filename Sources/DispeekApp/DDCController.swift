@@ -36,9 +36,9 @@ final class DDCController: Sendable {
         var scheduled = false
         var readyAt = DispatchTime.now()
         var pausedUntil = DispatchTime.now()
-        var asleep = false
+        var held = false
 
-        var paused: Bool { asleep || pausedUntil > .now() }
+        var paused: Bool { held || pausedUntil > .now() }
         mutating func pause(for seconds: Double) { pausedUntil = Swift.max(pausedUntil, .now() + seconds) }
     }
 
@@ -53,16 +53,9 @@ final class DDCController: Sendable {
         self.safeMode = safeMode
     }
 
-    var paused: Bool { state.withLock { $0.paused } }
-
     // Waits for pending writes and pauses. The completion always runs once, with .invalid if there's no answer.
     func read(_ vcp: VCP, on id: CGDirectDisplayID, completion: @escaping Completion) {
         add(Job(vcp: vcp, id: id, completions: [completion]))
-    }
-
-    func set(_ vcp: VCP, percent: Int, max: Int, on id: CGDirectDisplayID) {
-        guard max > 0 else { return }
-        set(vcp, raw: DDCPacket.raw(percent, max: max), on: id)
     }
 
     // `done` runs once the value, or a newer one, was sent, given up or dropped.
@@ -70,15 +63,12 @@ final class DDCController: Sendable {
         add(Job(vcp: vcp, id: id, value: raw, completions: done.map { done in [{ _ in done() }] } ?? []))
     }
 
-    func pause(for seconds: Double) {
-        state.withLock { $0.pause(for: seconds) }
-    }
-
-    func setAsleep(_ asleep: Bool) {
+    // Nothing is sent while held, nor until things settle after that.
+    func setHeld(_ held: Bool) {
         state.withLock { state in
-            guard state.asleep != asleep else { return }
-            state.asleep = asleep
-            if !asleep { state.pause(for: Self.settleTime) }
+            guard state.held != held else { return }
+            state.held = held
+            if !held { state.pause(for: Self.settleTime) }
             schedule(&state)
         }
     }
@@ -112,7 +102,7 @@ final class DDCController: Sendable {
     }
 
     private func schedule(_ state: inout State) {
-        guard !state.scheduled, !state.asleep, !state.jobs.isEmpty else { return }
+        guard !state.scheduled, !state.held, !state.jobs.isEmpty else { return }
         state.scheduled = true
         queue.asyncAfter(deadline: Swift.max(state.readyAt, state.pausedUntil)) { self.step() }
     }
