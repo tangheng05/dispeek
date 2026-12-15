@@ -19,8 +19,15 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
 
 public struct AppSettings: Codable, Equatable, Sendable {
     public var displays: [String: DisplaySettings] = [:]
+    public var overrides: [String: OverrideRecord] = [:]
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        displays = try c.decodeIfPresent([String: DisplaySettings].self, forKey: .displays) ?? [:]
+        overrides = try c.decodeIfPresent([String: OverrideRecord].self, forKey: .overrides) ?? [:]
+    }
 
     public subscript(key: DisplayKey) -> DisplaySettings {
         get { displays[key.description] ?? DisplaySettings() }

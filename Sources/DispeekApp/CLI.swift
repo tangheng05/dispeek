@@ -21,6 +21,8 @@ enum CLI {
         case .help:
             print(CLICommand.usage)
             exit(0)
+        case .hidpi:
+            fail("hidpi isn't wired up yet.", .unsupported)
         case .version:
             print("dispeek \(appBundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
             exit(0)

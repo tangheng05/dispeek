@@ -14,16 +14,21 @@ public enum ExitCode: Int32, Sendable {
     case ok = 0, usage = 1, notFound = 2, unsupported = 3, cancelled = 4
 }
 
+public enum HiDPIAction: String, Sendable {
+    case status, install, remove
+}
+
 public enum CLICommand: Equatable, Sendable {
     case list(json: Bool)
     case status(json: Bool, display: String?)
     case modes(all: Bool, display: String?)
     case mode(size: LogicalSize, density: Density?, rate: RefreshRate?, display: String?)
+    case hidpi(HiDPIAction, sizes: [LogicalSize]?, display: String?)
     case help
     case version
 
     public static let usage = """
-        dispeek controls your external monitor's resolution and refresh rate.
+        dispeek controls your external monitor's resolution, refresh rate and HiDPI sizes.
 
         Usage:
           dispeek list [--json]                              List external displays
@@ -31,6 +36,9 @@ public enum CLICommand: Equatable, Sendable {
           dispeek modes [--all] [--display <name|id>]        List the modes you can pick
           dispeek mode <size> [--hidpi|--lodpi] [--hz <rate>] [--display <name|id>]
                                                              Switch mode, e.g. mode 1920x1080 --hidpi --hz 144
+          dispeek hidpi status|remove [--display <name|id>]  Show or remove dispeek's HiDPI sizes
+          dispeek hidpi install [--sizes <list>] [--display <name|id>]
+                                                             Add HiDPI sizes, e.g. --sizes 1920x1080,2048x1152
 
         Options:
           --display <name|id>  Only needed with more than one external display
@@ -41,7 +49,7 @@ public enum CLICommand: Equatable, Sendable {
         switch first {
         case "-h", "--help", "help": return .help
         case "-v", "--version", "version": return .version
-        case "list", "status", "modes", "mode": break
+        case "list", "status", "modes", "mode", "hidpi": break
         default: throw UsageError("Unknown command \"\(first)\".")
         }
 
@@ -51,6 +59,7 @@ public enum CLICommand: Equatable, Sendable {
         var lodpi = false
         var rate: RefreshRate?
         var display: String?
+        var sizes: [LogicalSize]?
         var positional: [String] = []
         var rest = arguments.dropFirst()
         while let argument = rest.popFirst() {
@@ -64,6 +73,12 @@ public enum CLICommand: Equatable, Sendable {
                     throw UsageError("--hz needs a number like 144.")
                 }
                 rate = RefreshRate(hz: hz)
+            case "--sizes" where first == "hidpi" && positional.first == "install":
+                let parsed = rest.popFirst().map { $0.split(separator: ",", omittingEmptySubsequences: false).map { LogicalSize(parsing: String($0)) } }
+                guard let parsed, !parsed.isEmpty, !parsed.contains(nil) else {
+                    throw UsageError("--sizes needs sizes like 1920x1080,2048x1152.")
+                }
+                sizes = parsed.compactMap { $0 }
             case "--display" where first != "list":
                 guard let value = rest.popFirst(), !value.isEmpty, !value.hasPrefix("-") else {
                     throw UsageError("--display needs a name or id.")
@@ -84,6 +99,13 @@ public enum CLICommand: Equatable, Sendable {
             if let extra = positional.dropFirst().first { throw UsageError("Unexpected argument \"\(extra)\".") }
             if hidpi && lodpi { throw UsageError("Use --hidpi or --lodpi, not both.") }
             return .mode(size: size, density: hidpi ? .hidpi : lodpi ? .lodpi : nil, rate: rate, display: display)
+        }
+        if first == "hidpi" {
+            guard let text = positional.first, let action = HiDPIAction(rawValue: text) else {
+                throw UsageError("hidpi needs status, install or remove.")
+            }
+            if let extra = positional.dropFirst().first { throw UsageError("Unexpected argument \"\(extra)\".") }
+            return .hidpi(action, sizes: sizes, display: display)
         }
         if let extra = positional.first { throw UsageError("Unexpected argument \"\(extra)\".") }
         switch first {

@@ -62,4 +62,17 @@ import Testing
             }
             """)
     }
+
+    @Test func parsesHiDPI() throws {
+        #expect(try CLICommand.parse(["hidpi", "status"]) == .hidpi(.status, sizes: nil, display: nil))
+        #expect(try CLICommand.parse(["hidpi", "install", "--sizes", "1920x1080,2048x1152", "--display", "LED"])
+            == .hidpi(.install, sizes: [LogicalSize(1920, 1080), LogicalSize(2048, 1152)], display: "LED"))
+    }
+
+    @Test func rejectsBadHiDPI() {
+        #expect(throws: UsageError("hidpi needs status, install or remove.")) { try CLICommand.parse(["hidpi"]) }
+        #expect(throws: UsageError("hidpi needs status, install or remove.")) { try CLICommand.parse(["hidpi", "fix"]) }
+        #expect(throws: UsageError("Unknown option \"--sizes\".")) { try CLICommand.parse(["hidpi", "remove", "--sizes", "1920x1080"]) }
+        #expect(throws: UsageError("--sizes needs sizes like 1920x1080,2048x1152.")) { try CLICommand.parse(["hidpi", "install", "--sizes", "19x"]) }
+    }
 }

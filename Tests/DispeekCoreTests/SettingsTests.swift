@@ -24,4 +24,22 @@ import Testing
         #expect(display.savedMode == nil)
         #expect(display.showAllSizes == true)
     }
+
+    @Test func oldSettingsKeepModes() throws {
+        var old = AppSettings()
+        let key = DisplayKey(vendor: 23139, model: 12353, serial: 16843009)
+        let mode = ModeChoice(size: LogicalSize(1920, 1080), hidpi: true, rate: RefreshRate(hz: 144))
+        old[key].savedMode = mode
+        let object = try #require(JSONSerialization.jsonObject(with: old.encoded()) as? [String: Any])
+        let stripped = try JSONSerialization.data(withJSONObject: ["displays": object["displays"] as Any])
+        let settings = AppSettings.decode(stripped)
+        #expect(settings[key].savedMode == mode)
+        #expect(settings.overrides.isEmpty)
+    }
+
+    @Test func overrideRecordRoundTrip() {
+        var settings = AppSettings()
+        settings.overrides["5a63-3041"] = OverrideRecord(sha256: "ab", backup: "/b")
+        #expect(AppSettings.decode(settings.encoded()) == settings)
+    }
 }

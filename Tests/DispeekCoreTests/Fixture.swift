@@ -19,4 +19,9 @@ enum Fixture {
         let file = try load()
         return ModeCatalog(modes: file.modes, currentID: currentID ?? file.currentModeID)
     }
+
+    static func betterDisplayOverride() throws -> Data {
+        let url = try #require(Bundle.module.url(forResource: "betterdisplay-override", withExtension: "plist", subdirectory: "Fixtures"))
+        return try Data(contentsOf: url)
+    }
 }
