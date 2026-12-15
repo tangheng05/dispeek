@@ -23,6 +23,8 @@ final class MonitorControls {
     @ObservationIgnored fileprivate var answered: [VCP: Bool] = [:]
     @ObservationIgnored fileprivate var moves: [VCP: Int] = [:]
     @ObservationIgnored fileprivate var dragging: Set<VCP> = []
+    // A read came in during a drag, so another one follows it.
+    @ObservationIgnored fileprivate var readMissed = false
     // Only with the backlight at 0 and a slider to undo it; a new monitor gets the benefit of the doubt.
     @ObservationIgnored fileprivate var canDim: Bool
     // Raw brightness up to here counts as 0: the monitor doesn't go lower.
@@ -68,7 +70,7 @@ final class BrightnessModel {
     func displaysChanged(_ displays: [ExternalDisplay], new: Set<CGDirectDisplayID> = []) {
         ddc.displaysChanged(Set(displays.map(\.id)))
         for id in monitors.keys where new.contains(id) || !displays.contains(where: { $0.id == id }) {
-            monitors[id].map(endDrag)
+            monitors[id].map(endDrags)
             monitors[id] = nil
         }
         for display in displays {
@@ -85,7 +87,7 @@ final class BrightnessModel {
     }
 
     // At most one read every 200 ms, and always one after the last change.
-    func changedElsewhere() {
+    func readSoon() {
         guard rereading == nil else { return }
         rereading = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(200))
@@ -96,20 +98,20 @@ final class BrightnessModel {
     }
 
     func popoverOpened() {
-        for (id, controls) in monitors {
-            // A drag the last popover closed on never ended.
-            endDrag(controls)
-            controls.dragging = []
-            read(id)
-        }
+        monitors.keys.forEach { read($0) }
         // While a write is pending, the display's value is older than the slider's.
         guard builtInWrites == nil else { return }
         builtIn = DisplaySystem.builtInID().flatMap { id in PrivateDisplay.builtInBrightness(id).map { (id, $0) } }
     }
 
+    // Its sliders are gone before they can report the end of a drag.
+    func popoverClosed() {
+        monitors.values.forEach(endDrags)
+    }
+
     func restoreGamma() {
         settling?.cancel()
-        monitors.values.forEach { endDrag($0) }
+        monitors.values.forEach(endDrags)
         // Nothing may dim them again after this.
         monitors = [:]
         dimmer.restoreAll()
@@ -119,12 +121,14 @@ final class BrightnessModel {
 
     private func read(_ id: CGDirectDisplayID) {
         guard !ddc.safeMode, let controls = monitors[id] else { return }
-        for vcp in [VCP.brightness, .contrast] {
+        controls.readMissed = !controls.dragging.isEmpty
+        for vcp in [VCP.brightness, .contrast] where !controls.dragging.contains(vcp) {
             let moves = controls.moves[vcp]
             ddc.read(vcp, on: id) { [weak self, weak controls] reply in
+                guard let self, let controls, monitors[id] === controls else { return }
+                if controls.dragging.contains(vcp) { controls.readMissed = true }
                 // The user's newer position wins over an older answer.
-                guard let self, let controls, monitors[id] === controls,
-                      controls.moves[vcp] == moves, !controls.dragging.contains(vcp),
+                guard controls.moves[vcp] == moves, !controls.dragging.contains(vcp),
                       vcp != .brightness || !controls.findingFloor else { return }
                 received(reply, vcp, controls, id)
             }
@@ -167,14 +171,18 @@ final class BrightnessModel {
             // The color profile can have changed since it was dimmed.
             if vcp == .brightness { dimmer.recapture(id) }
         } else {
-            if vcp == .brightness { endDrag(controls) }
-            controls.dragging.remove(vcp)
+            endDrag(controls, vcp)
         }
     }
 
-    private func endDrag(_ controls: MonitorControls) {
-        guard controls.dragging.remove(.brightness) != nil, let brightness = controls.brightness else { return }
-        saveDim(slider: brightness, controls.key)
+    private func endDrag(_ controls: MonitorControls, _ vcp: VCP) {
+        guard controls.dragging.remove(vcp) != nil else { return }
+        if vcp == .brightness, let brightness = controls.brightness { saveDim(slider: brightness, controls.key) }
+        if controls.readMissed, controls.dragging.isEmpty { readSoon() }
+    }
+
+    private func endDrags(_ controls: MonitorControls) {
+        controls.dragging.forEach { endDrag(controls, $0) }
     }
 
     func setContrast(_ percent: Int, on id: CGDirectDisplayID) {

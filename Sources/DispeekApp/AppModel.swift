@@ -64,7 +64,7 @@ final class AppModel {
         monitor.start()
         self.monitor = monitor
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name(Dispeek.controlsChanged), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.brightness.changedElsewhere() }
+            MainActor.assumeIsolated { self?.brightness.readSoon() }
         }
     }
 
@@ -89,6 +89,10 @@ final class AppModel {
         asleep = (false, false)
         brightness.popoverOpened()
         refreshLogin()
+    }
+
+    func popoverClosed() {
+        brightness.popoverClosed()
     }
 
     func select(_ option: SizeOption, on id: CGDirectDisplayID) {

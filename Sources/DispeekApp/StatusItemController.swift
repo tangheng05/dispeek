@@ -29,6 +29,7 @@ final class StatusItemController {
                 self?.lastClosed = .now
                 self?.stopWatchingOutsideClicks()
                 self?.setPopoverContent(visible: false)
+                self?.model.popoverClosed()
             }
         }
         observe()
