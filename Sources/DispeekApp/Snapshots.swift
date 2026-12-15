@@ -1,0 +1,58 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+
+// `DispeekApp --snapshots <dir>` renders the popover with sample data, without touching the real display or settings.
+@MainActor
+enum Snapshots {
+    static func render(to directory: URL) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let sample = AppModel()
+        sample.loadSample()
+        let shots: [(String, AppModel, Bool, NSAppearance.Name)] = [
+            ("popover", sample, false, .darkAqua),
+            ("popover-light", sample, false, .aqua),
+            ("popover-expanded", sample, true, .darkAqua),
+            ("popover-expanded-light", sample, true, .aqua),
+            ("popover-empty", AppModel(), false, .darkAqua),
+        ]
+        for (name, model, expanded, appearance) in shots {
+            guard let appearance = NSAppearance(named: appearance) else { continue }
+            // The real popover is glass; a plain background stands in for it here.
+            let popover = PopoverView(model: model, visible: true, initiallyExpanded: expanded)
+                .environment(\.controlActiveState, .key)
+                .background(Color(nsColor: .windowBackgroundColor))
+            write(view(popover, appearance: appearance), to: directory.appending(path: "\(name).png"))
+        }
+    }
+
+    // Hosts the view in a window far off screen, so AppKit-backed controls render too.
+    private static func view(_ content: some View, appearance: NSAppearance) -> NSBitmapImageRep? {
+        let hosting = NSHostingView(rootView: content)
+        hosting.appearance = appearance
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: hosting.fittingSize),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = appearance
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: .now + 0.3)
+        // Measured again in the window: controls outside one report other sizes.
+        window.setContentSize(hosting.fittingSize)
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: .now + 0.3)
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return nil }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        window.orderOut(nil)
+        return rep
+    }
+
+    private static func write(_ rep: NSBitmapImageRep?, to url: URL) {
+        guard let data = rep?.representation(using: .png, properties: [:]) else {
+            print("Couldn't render \(url.lastPathComponent)")
+            return
+        }
+        try? data.write(to: url)
+        print("Wrote \(url.lastPathComponent)")
+    }
+}
+#endif

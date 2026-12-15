@@ -3,9 +3,13 @@ import Foundation
 
 @MainActor
 final class SettingsStore {
+    // From .build or through the `dispeek` symlink, `.standard` would be another domain than the app's.
+    static let appDefaults = Bundle.main.bundleIdentifier == Dispeek.bundleID
+        ? UserDefaults.standard : UserDefaults(suiteName: Dispeek.bundleID) ?? .standard
+
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = SettingsStore.appDefaults) {
         self.defaults = defaults
     }
 

@@ -13,6 +13,15 @@ enum DisplayError: Error, Equatable {
     case mirrored
     case modeNotFound
     case configurationFailed(Int32)
+
+    func message(for display: ExternalDisplay) -> String {
+        switch self {
+        case .builtIn: "The built-in display can't be changed."
+        case .mirrored: "\(display.name) is mirrored, and changing it would change the built-in display too. Turn off mirroring in System Settings → Displays first."
+        case .modeNotFound: "\(display.name) no longer offers that mode."
+        case .configurationFailed(let code): "macOS refused the change (error \(code))."
+        }
+    }
 }
 
 @MainActor

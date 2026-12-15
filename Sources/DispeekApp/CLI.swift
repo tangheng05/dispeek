@@ -16,7 +16,7 @@ enum CLI {
         } catch {
             fail(error.message + "\n\n" + CLICommand.usage, .usage)
         }
-        let store = SettingsStore(defaults: defaults)
+        let store = SettingsStore()
         switch command {
         case .help:
             print(CLICommand.usage)
@@ -67,7 +67,8 @@ enum CLI {
             do {
                 try DisplaySystem.apply(target, to: display.id)
             } catch {
-                fail(message(for: error, display: display), .unsupported)
+                let hint = error == .modeNotFound ? " Run `dispeek modes` and try again." : ""
+                fail(error.message(for: display) + hint, .unsupported)
             }
             let wanted = Format.choice(target.choice)
             guard let actual = DisplaySystem.catalog(for: display.id).current else {
@@ -77,15 +78,10 @@ enum CLI {
                 fail("Asked for \(wanted), but \(display.name) is at \(Format.choice(actual.choice)) now.", .unsupported)
             }
             store.update(display.key) { $0.savedMode = actual.choice }
-            defaults.synchronize()
+            SettingsStore.appDefaults.synchronize()
             print("\(display.name)  \(Format.choice(actual.choice))")
             exit(0)
         }
-    }
-
-    private static var defaults: UserDefaults {
-        if Bundle.main.bundleIdentifier == Dispeek.bundleID { return .standard }
-        return UserDefaults(suiteName: Dispeek.bundleID) ?? .standard
     }
 
     private static var appBundle: Bundle? {
@@ -137,15 +133,6 @@ enum CLI {
         case .noSuchRate(let rate, let available):
             let density = hidpi ?? catalog.usable.contains { $0.isHiDPI && $0.size == requested }
             return "\(requested)\(density ? " HiDPI" : "") doesn't run at \(rate). Available: \(available.map { String($0.description.dropLast(3)) }.joined(separator: ", ")) Hz."
-        }
-    }
-
-    private static func message(for error: DisplayError, display: ExternalDisplay) -> String {
-        switch error {
-        case .builtIn: "The built-in display can't be changed."
-        case .mirrored: "\(display.name) is mirrored, and changing it would change the built-in display too. Turn off mirroring in System Settings → Displays first."
-        case .modeNotFound: "\(display.name) no longer offers that mode. Run `dispeek modes` and try again."
-        case .configurationFailed(let code): "macOS refused the change (error \(code))."
         }
     }
 

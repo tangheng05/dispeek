@@ -1,0 +1,375 @@
+import AppKit
+import DispeekCore
+import SwiftUI
+
+// From the edge of a header bar or row to its content; lines outside rows use it too, so everything lines up.
+private let inset: CGFloat = 8
+
+struct PopoverView: View {
+    let model: AppModel
+    // False while closed, so nothing inside keeps updating in the background.
+    let visible: Bool
+    var initiallyExpanded = false
+    var onResize: ((CGFloat) -> Void)?
+
+    var body: some View {
+        if visible {
+            VStack(alignment: .leading, spacing: 12) {
+                if model.displays.isEmpty {
+                    EmptyState()
+                }
+                ForEach(model.displays) { state in
+                    DisplaySection(state: state, model: model, expanded: initiallyExpanded)
+                }
+                VStack(spacing: 6) {
+                    Divider()
+                    Button { NSApp.terminate(nil) } label: {
+                        HStack(spacing: 8) {
+                            Symbol("power")
+                            Text("Quit dispeek")
+                        }
+                    }
+                    .buttonStyle(RowStyle())
+                    .keyboardShortcut("q")
+                }
+            }
+            .padding(14)
+            .frame(width: 320)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { onResize?($0) }
+            // Keeps the content at the top while the popover animates to a new height.
+            .frame(maxHeight: .infinity, alignment: .top)
+        } else {
+            Color.clear.frame(width: 320, height: 1)
+        }
+    }
+}
+
+private struct DisplaySection: View {
+    let state: DisplayState
+    let model: AppModel
+    @State private var expanded: Bool
+    @State private var dragging = false
+    // The knob's stop while the user moves it; nil shows the display's real mode.
+    @State private var preview: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(state: DisplayState, model: AppModel, expanded: Bool) {
+        self.state = state
+        self.model = model
+        _expanded = State(initialValue: expanded)
+    }
+
+    private var favorites: [LogicalSize] {
+        state.settings.favorites ?? state.catalog.native.map(ModeCatalog.defaultFavorites) ?? []
+    }
+
+    private var rollAnimation: Animation? { reduceMotion ? nil : .snappy(duration: 0.2) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HeaderBar(name: state.display.name)
+            VStack(alignment: .leading, spacing: 10) {
+                resolution(stops: state.catalog.sizeOptions(favorites: favorites, showAll: false))
+                if let current = state.catalog.current {
+                    refreshRate(current)
+                }
+                if let notice = state.notice {
+                    Text(notice)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, inset)
+                }
+                VStack(spacing: 0) {
+                    chevron
+                    // Clipped, so the details slide out from under the chevron instead of fading over the rows below.
+                    VStack {
+                        if expanded {
+                            details
+                                .padding(.top, 10)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func resolution(stops: [SizeOption]) -> some View {
+        let previewed = preview.map { Int($0.rounded()) }.flatMap { stops.indices.contains($0) ? stops[$0] : nil }
+        let size = previewed?.size ?? state.catalog.current?.size
+        let hidpi = previewed?.hidpi ?? state.catalog.current?.isHiDPI ?? false
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Resolution")
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                if let size {
+                    let text = size.shown + (hidpi ? " HiDPI" : "")
+                    Text(text)
+                        .monospacedDigit()
+                        .contentTransition(.numericText(value: Double(size.width)))
+                        .animation(rollAnimation, value: text)
+                }
+            }
+            .font(.subheadline)
+            .padding(.horizontal, inset)
+            if stops.count > 1, let index = stops.firstIndex(where: \.isCurrent) {
+                HStack(spacing: 8) {
+                    Symbol("arrow.up.left.and.arrow.down.right")
+                    Slider(value: knobPosition(current: index, stops: stops), in: 0...Double(stops.count - 1), step: 1) { editing in
+                        dragging = editing
+                        if !editing { commit(stops) }
+                    }
+                    .tint(.primary)
+                    .accessibilityLabel("Resolution")
+                    .accessibilityValue(size.map { $0.spoken + (hidpi ? ", HiDPI" : "") } ?? "")
+                }
+                .padding(.horizontal, inset)
+            }
+        }
+    }
+
+    private func knobPosition(current index: Int, stops: [SizeOption]) -> Binding<Double> {
+        Binding(
+            get: { preview ?? Double(index) },
+            set: { value in
+                preview = value
+                // Arrow keys and VoiceOver move the knob without a drag: those apply right away.
+                if !dragging { commit(stops) }
+            })
+    }
+
+    // Deferred a turn, so a value that arrives just before or after the drag callbacks still counts as part of the drag.
+    private func commit(_ stops: [SizeOption]) {
+        Task {
+            guard !dragging, let preview else { return }
+            self.preview = nil
+            let index = Int(preview.rounded())
+            guard stops.indices.contains(index), !stops[index].isCurrent else { return }
+            model.select(stops[index], on: state.id)
+        }
+    }
+
+    private func refreshRate(_ current: DisplayModeInfo) -> some View {
+        HStack(spacing: 8) {
+            Symbol("arrow.triangle.2.circlepath")
+            Text("Refresh rate")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 12)
+            Menu {
+                Picker("Refresh rate", selection: Binding(get: { current.rate }, set: { model.select(rate: $0, on: state.id) })) {
+                    ForEach(state.catalog.rates(for: current.size, hidpi: current.isHiDPI), id: \.self) { rate in
+                        Text(rate.description).tag(rate)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(current.rate.description)
+                        .monospacedDigit()
+                        .contentTransition(.numericText(value: current.rate.hz))
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .animation(rollAnimation, value: current.rate)
+                .contentShape(.rect)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Refresh rate")
+            .accessibilityValue(current.rate.description)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, inset)
+    }
+
+    private var chevron: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { expanded.toggle() }
+        } label: {
+            Image(systemName: "chevron.compact.down")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(expanded ? 180 : 0))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(RowStyle(height: 18))
+        .accessibilityLabel(expanded ? "Show less" : "Show more")
+        .help(expanded ? "Show less" : "Show more")
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SizeList(options: state.catalog.sizeOptions(favorites: favorites, showAll: state.settings.showAllSizes),
+                     showAll: state.settings.showAllSizes) { model.select($0, on: state.id) }
+            VStack(spacing: 0) {
+                SwitchRow(title: "Show all sizes", isOn: state.settings.showAllSizes) {
+                    model.setShowAllSizes($0, on: state.id)
+                }
+                // With nothing saved there's nothing to keep, so it only shows on with a saved mode.
+                SwitchRow(title: "Keep this mode after replug and sleep",
+                          isOn: state.settings.keepMode && state.settings.savedMode != nil) {
+                    model.setKeepMode($0, on: state.id)
+                }
+            }
+        }
+    }
+}
+
+private struct SizeList: View {
+    static let rowHeight: CGFloat = 24
+    let options: [SizeOption]
+    let showAll: Bool
+    let select: (SizeOption) -> Void
+
+    var body: some View {
+        let current = options.first(where: \.isCurrent)?.id
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(options) { option in
+                        Button { select(option) } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "checkmark")
+                                    .fontWeight(.semibold)
+                                    .frame(width: 20)
+                                    .opacity(option.isCurrent ? 1 : 0)
+                                Text(option.size.shown)
+                                    .monospacedDigit()
+                                Spacer(minLength: 12)
+                                Text(option.hidpi ? "HiDPI" : option.isNative ? "native" : "")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(RowStyle(height: Self.rowHeight))
+                        .accessibilityLabel(option.size.spoken + (option.hidpi ? ", HiDPI" : option.isNative ? ", native" : ""))
+                        .accessibilityAddTraits(option.isCurrent ? .isSelected : [])
+                        .id(option.id)
+                    }
+                }
+            }
+            .frame(height: min(CGFloat(options.count) * Self.rowHeight, 260))
+            .scrollBounceBehavior(.basedOnSize)
+            .onAppear { if let current { proxy.scrollTo(current, anchor: .center) } }
+            .onChange(of: showAll) { if let current { proxy.scrollTo(current, anchor: .center) } }
+        }
+    }
+}
+
+private struct HeaderBar: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Symbol("display")
+            Text(name)
+                .font(.headline)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, inset)
+        .frame(height: 34)
+        .background {
+            let bar = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            bar.fill(.quaternary)
+                .overlay {
+                    bar.strokeBorder(LinearGradient(colors: [Color(nsColor: .highlightColor).opacity(0.5), Color(nsColor: .separatorColor)],
+                                                    startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                }
+        }
+    }
+}
+
+// The whole row flips the switch.
+private struct SwitchRow: View {
+    let title: String
+    let isOn: Bool
+    let change: @MainActor (Bool) -> Void
+
+    var body: some View {
+        Button { change(!isOn) } label: {
+            HStack(spacing: 0) {
+                Text(title)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                Toggle(title, isOn: Binding(get: { isOn }, set: change))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityLabel(title)
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+    }
+}
+
+private struct EmptyState: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "display")
+                .font(.largeTitle.weight(.light))
+                .foregroundStyle(.secondary)
+            Text("No external display connected")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+    }
+}
+
+// Symbols share one column, so the labels next to them line up.
+private struct Symbol: View {
+    let name: String
+
+    init(_ name: String) {
+        self.name = name
+    }
+
+    var body: some View {
+        Image(systemName: name)
+            .foregroundStyle(.secondary)
+            .frame(width: 20)
+    }
+}
+
+private struct RowStyle: ButtonStyle {
+    var height: CGFloat = 24
+
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration, height: height)
+    }
+
+    private struct Row: View {
+        let configuration: Configuration
+        let height: CGFloat
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .padding(.horizontal, inset)
+                .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+                .contentShape(.rect)
+                .background(configuration.isPressed ? AnyShapeStyle(.quaternary) : hovering ? AnyShapeStyle(.quinary) : AnyShapeStyle(.clear),
+                            in: .rect(cornerRadius: 8))
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+private extension LogicalSize {
+    var shown: String { "\(width) × \(height)" }
+    var spoken: String { "\(width) by \(height)" }
+}
