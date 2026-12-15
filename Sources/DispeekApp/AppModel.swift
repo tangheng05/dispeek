@@ -22,6 +22,7 @@ final class AppModel {
     private(set) var secondsLeft = 0
     private(set) var betterDisplayRunning = false
 
+    @ObservationIgnored let ddc: DDCController
     @ObservationIgnored private let store = SettingsStore()
     @ObservationIgnored private var monitor: DisplayMonitor?
     // Kept apart from `displays`, so a refresh doesn't drop them.
@@ -33,6 +34,10 @@ final class AppModel {
     @ObservationIgnored private var countdownTick: Task<Void, Never>?
     @ObservationIgnored private var overrideRunning = false
     @ObservationIgnored private lazy var panel = KeepOrRevertPanel(model: self)
+
+    init(safeMode: Bool = false) {
+        ddc = DDCController(transport: { DDCChannel.channels(for: DisplaySystem.externalIDs())[$0] }, safeMode: safeMode)
+    }
 
     func start() {
         refresh()

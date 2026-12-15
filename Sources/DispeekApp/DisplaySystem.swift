@@ -26,12 +26,16 @@ enum DisplayError: Error, Equatable {
 
 @MainActor
 enum DisplaySystem {
-    static func externalDisplays() -> [ExternalDisplay] {
+    nonisolated static func externalIDs() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return [] }
-        return ids.prefix(Int(count)).filter { CGDisplayIsBuiltin($0) == 0 }.map { id in
+        return ids.prefix(Int(count)).filter { CGDisplayIsBuiltin($0) == 0 }
+    }
+
+    static func externalDisplays() -> [ExternalDisplay] {
+        externalIDs().map { id in
             ExternalDisplay(
                 id: id,
                 key: DisplayKey(vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id),

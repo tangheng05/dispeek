@@ -21,8 +21,10 @@ enum CLI {
         case .help:
             print(CLICommand.usage)
             exit(0)
-        case .brightness, .contrast:
-            fail("Not available yet.", .unsupported)
+        case .brightness(let change, let query):
+            control(.brightness, "brightness", change, query)
+        case .contrast(let change, let query):
+            control(.contrast, "contrast", change, query)
         case .hidpi(let action, let sizes, let query):
             let display = pick(query, DisplaySystem.externalDisplays())
             let note = "Unplug and replug it (or restart) to apply."
@@ -129,6 +131,37 @@ enum CLI {
                 savedMode: withSaved ? settings[display.key].savedMode.map { .init($0) } : nil,
                 keepMode: settings[display.key].keepMode)
         })
+    }
+
+    private static func control(_ vcp: VCP, _ name: String, _ change: ValueChange?, _ query: String?) -> Never {
+        let displays = DisplaySystem.externalDisplays()
+        let display = pick(query, displays)
+        let channels = DDCChannel.channels(for: displays)
+        let ddc = DDCController(transport: { channels[$0] }, safeMode: false)
+
+        func read() -> (percent: Int, max: Int) {
+            var reply: DDCReply?
+            ddc.read(vcp, on: display.id) { reply = $0 }
+            while reply == nil { RunLoop.main.run(mode: .default, before: .distantFuture) }
+            switch reply {
+            case .value(let current, let max): return (DDCPacket.percent(current, max: max), max)
+            case .unsupported: fail("\(display.name) doesn't support \(name) over DDC.", .unsupported)
+            default: fail("\(display.name) doesn't answer brightness commands on this connection.", .unsupported)
+            }
+        }
+
+        var now = read()
+        if let change {
+            let target = switch change {
+            case .set(let value): value
+            case .up(let step): now.percent + step
+            case .down(let step): now.percent - step
+            }
+            ddc.set(vcp, percent: min(max(target, 0), 100), max: now.max, on: display.id)
+            now = read()
+        }
+        print("\(name.capitalized): \(now.percent) %")
+        exit(0)
     }
 
     private static func runOverride(_ display: ExternalDisplay, _ store: SettingsStore,
