@@ -10,6 +10,7 @@ struct ExternalDisplay: Identifiable, Equatable {
 
 enum DisplayError: Error, Equatable {
     case builtIn
+    case mirrored
     case modeNotFound
     case configurationFailed(Int32)
 }
@@ -37,6 +38,7 @@ enum DisplaySystem {
 
     static func apply(_ mode: DisplayModeInfo, to id: CGDirectDisplayID) throws(DisplayError) {
         guard CGDisplayIsBuiltin(id) == 0 else { throw .builtIn }
+        guard CGDisplayIsInMirrorSet(id) == 0 else { throw .mirrored }
         guard mode.usableForDesktopGUI else { throw .modeNotFound }
         let candidates = allModes(of: id).filter { $0.isUsableForDesktopGUI() && info($0).choice == mode.choice }
         guard let target = candidates.first(where: { $0.ioDisplayModeID == mode.id }) ?? candidates.first else {
@@ -58,7 +60,8 @@ enum DisplaySystem {
         guard let query else { return displays.count == 1 ? displays[0] : nil }
         guard !query.isEmpty else { return nil }
         if let number = UInt32(query), let match = displays.first(where: { $0.id == number }) { return match }
-        if let match = displays.first(where: { $0.key.description == query }) { return match }
+        let sameKey = displays.filter { $0.key.description == query }
+        if sameKey.count == 1 { return sameKey[0] }
         let exact = displays.filter { $0.name.caseInsensitiveCompare(query) == .orderedSame }
         if exact.count == 1 { return exact[0] }
         let prefix = displays.filter { $0.name.lowercased().hasPrefix(query.lowercased()) }

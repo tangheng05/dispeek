@@ -69,10 +69,16 @@ enum CLI {
             } catch {
                 fail(message(for: error, display: display), .unsupported)
             }
-            store.update(display.key) { $0.savedMode = target.choice }
+            let wanted = Format.choice(target.choice)
+            guard let actual = DisplaySystem.catalog(for: display.id).current else {
+                fail("Asked for \(wanted), but \(display.name)'s mode can't be read now.", .unsupported)
+            }
+            guard actual.choice == target.choice else {
+                fail("Asked for \(wanted), but \(display.name) is at \(Format.choice(actual.choice)) now.", .unsupported)
+            }
+            store.update(display.key) { $0.savedMode = actual.choice }
             defaults.synchronize()
-            let saved = store.settings[display.key].savedMode ?? target.choice
-            print("\(display.name)  \(Format.choice(saved))")
+            print("\(display.name)  \(Format.choice(actual.choice))")
             exit(0)
         }
     }
@@ -115,7 +121,7 @@ enum CLI {
     private static func pick(_ query: String?, _ displays: [ExternalDisplay]) -> ExternalDisplay {
         if displays.isEmpty { fail("No external display connected.", .notFound) }
         if let match = DisplaySystem.find(query, in: displays) { return match }
-        let names = displays.map { "\($0.name) (\($0.key))" }.joined(separator: ", ")
+        let names = displays.map { "\($0.name) (\($0.key), id \($0.id))" }.joined(separator: ", ")
         if let query { fail("No single display matches \"\(query)\". Connected: \(names).", .notFound) }
         fail("More than one external display is connected: \(names). Pick one with --display.", .notFound)
     }
@@ -137,6 +143,7 @@ enum CLI {
     private static func message(for error: DisplayError, display: ExternalDisplay) -> String {
         switch error {
         case .builtIn: "The built-in display can't be changed."
+        case .mirrored: "\(display.name) is mirrored, and changing it would change the built-in display too. Turn off mirroring in System Settings → Displays first."
         case .modeNotFound: "\(display.name) no longer offers that mode. Run `dispeek modes` and try again."
         case .configurationFailed(let code): "macOS refused the change (error \(code))."
         }

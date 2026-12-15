@@ -50,7 +50,6 @@ final class DisplayMonitor {
     fileprivate static func deliver(token: UInt, display: CGDirectDisplayID, flags: CGDisplayChangeSummaryFlags) {
         guard active == token, let pointer = UnsafeRawPointer(bitPattern: token) else { return }
         let monitor = Unmanaged<DisplayMonitor>.fromOpaque(pointer).takeUnretainedValue()
-        guard CGDisplayIsBuiltin(display) == 0 else { return }
         if flags.contains(.removeFlag) || flags.contains(.disabledFlag) {
             monitor.onEvent(.disconnected(display))
         } else if flags.contains(.addFlag) || flags.contains(.enabledFlag) {
@@ -63,7 +62,7 @@ final class DisplayMonitor {
 
 private func displayCallback(display: CGDirectDisplayID, flags: CGDisplayChangeSummaryFlags,
                              userInfo: UnsafeMutableRawPointer?) {
-    guard !flags.contains(.beginConfigurationFlag), let userInfo else { return }
+    guard !flags.contains(.beginConfigurationFlag), CGDisplayIsBuiltin(display) != 1, let userInfo else { return }
     let token = UInt(bitPattern: userInfo)
     Task { @MainActor in
         DisplayMonitor.deliver(token: token, display: display, flags: flags)
