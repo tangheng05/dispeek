@@ -48,7 +48,9 @@ import Testing
         let key = DisplayKey(vendor: 23139, model: 12353, serial: 16843009)
         settings[key].softwareDim = 0.5
         #expect(AppSettings.decode(settings.encoded())[key].softwareDim == 0.5)
-        let old = #"{"displays":{"5a63-3041-1010101":{"keepMode":true}}}"#
-        #expect(AppSettings.decode(Data(old.utf8))[key].softwareDim == nil)
+        let old = #"{"displays":{"5a63-3041-1010101":{"keepMode":false}}}"#
+        let decoded = AppSettings.decode(Data(old.utf8))[key]
+        #expect(decoded.keepMode == false)
+        #expect(decoded.softwareDim == nil)
     }
 }

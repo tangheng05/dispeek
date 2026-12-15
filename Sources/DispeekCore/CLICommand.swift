@@ -95,7 +95,7 @@ public enum CLICommand: Equatable, Sendable {
                 }
                 display = value
             case _ where (first == "brightness" || first == "contrast") && argument.hasPrefix("-")
-                && argument.dropFirst().allSatisfy(\.isNumber) && argument.count > 1:
+                && argument.dropFirst().allSatisfy(\.isASCIIDigit):
                 positional.append(argument)
             case _ where argument.hasPrefix("-"):
                 throw UsageError("Unknown option \"\(argument)\".")
@@ -117,8 +117,7 @@ public enum CLICommand: Equatable, Sendable {
             var change: ValueChange?
             if let text = positional.first {
                 let digits = text.hasPrefix("+") || text.hasPrefix("-") ? text.dropFirst() : Substring(text)
-                guard digits.allSatisfy(\.isASCII), let n = Int(digits), n >= 0,
-                      text.hasPrefix("+") || text.hasPrefix("-") || n <= 100 else {
+                guard !digits.isEmpty, digits.allSatisfy(\.isASCIIDigit), let n = Int(digits), n <= 100 else {
                     throw UsageError("\(first) needs 0-100, +n or -n.")
                 }
                 change = text.hasPrefix("+") ? .up(n) : text.hasPrefix("-") ? .down(n) : .set(n)
@@ -140,4 +139,8 @@ public enum CLICommand: Equatable, Sendable {
         default: return .modes(all: all, display: display)
         }
     }
+}
+
+private extension Character {
+    var isASCIIDigit: Bool { ("0"..."9").contains(self) }
 }

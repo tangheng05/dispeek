@@ -26,8 +26,16 @@ import Testing
         #expect(DDCPacket.parse(reply(second: 0x51), for: .brightness) == .value(current: 100, max: 100))
     }
 
+    @Test func parsesValueFieldOrder() {
+        #expect(DDCPacket.parse(reply(max: 300, current: 70), for: .brightness) == .value(current: 70, max: 300))
+    }
+
     @Test func parsesUnsupported() {
         #expect(DDCPacket.parse(reply(result: 1), for: .brightness) == .unsupported)
+    }
+
+    @Test func rejectsOtherResultCodes() {
+        #expect(DDCPacket.parse(reply(result: 2), for: .brightness) == .invalid)
     }
 
     @Test func rejectsEchoAndEmpty() {
@@ -46,6 +54,9 @@ import Testing
         #expect(DDCPacket.percent(50, max: 255) == 20)
         #expect(DDCPacket.raw(20, max: 255) == 51)
         #expect(DDCPacket.percent(5, max: 0) == 0)
+        #expect(DDCPacket.percent(500, max: 255) == 100)
+        #expect(DDCPacket.raw(Int.max, max: 255) == 255)
+        #expect(DDCPacket.raw(-5, max: 100) == 0)
     }
 
     @Test func combinedSplit() {
@@ -72,5 +83,17 @@ import Testing
         let other = ServiceCandidate(vendor: 1, product: 2, serial: 0, name: nil, location: nil)
         #expect(ServiceMatcher.match([lone], [other]) == [5: 0])
         #expect(ServiceMatcher.match([lone], []).isEmpty)
+    }
+
+    @Test func matcherEdgeCases() {
+        let d1 = DisplayInfo(id: 1, vendor: 1, product: 2, serial: 7, name: "A", location: "loc1")
+        let d2 = DisplayInfo(id: 2, vendor: 1, product: 2, serial: 8, name: "B", location: "loc2")
+        let exact = ServiceCandidate(vendor: 1, product: 2, serial: 7, name: "A", location: "loc2")
+        let byLocation = ServiceCandidate(vendor: 9, product: 9, serial: 0, name: nil, location: "loc1")
+        #expect(ServiceMatcher.match([d1], [exact, byLocation]) == [1: 1])
+
+        let none = ServiceCandidate(vendor: 9, product: 9, serial: 0, name: nil, location: nil)
+        #expect(ServiceMatcher.match([d1, d2], [none, none]).isEmpty)
+        #expect(ServiceMatcher.match([d1], [none]) == [1: 0])
     }
 }

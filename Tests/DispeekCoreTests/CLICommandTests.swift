@@ -88,4 +88,10 @@ import Testing
         #expect(throws: UsageError("brightness needs 0-100, +n or -n.")) { try CLICommand.parse(["brightness", "abc"]) }
         #expect(throws: UsageError("contrast needs 0-100, +n or -n.")) { try CLICommand.parse(["contrast", "abc"]) }
     }
+
+    @Test func rejectsMalformedValues() {
+        for bad in ["++5", "+-0", "+", "-", "101", "+101", "-101", "5.5"] {
+            #expect(throws: UsageError("brightness needs 0-100, +n or -n.")) { try CLICommand.parse(["brightness", bad]) }
+        }
+    }
 }

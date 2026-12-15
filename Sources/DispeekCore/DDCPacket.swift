@@ -31,11 +31,12 @@ public enum DDCPacket {
 
     public static func percent(_ raw: Int, max: Int) -> Int {
         guard max > 0 else { return 0 }
-        return Swift.min(100, Swift.max(0, Int((Double(raw) * 100 / Double(max)).rounded())))
+        return Int(Swift.min(100, Swift.max(0, (Double(raw) * 100 / Double(max)).rounded())))
     }
 
     public static func raw(_ percent: Int, max: Int) -> Int {
         guard max > 0 else { return 0 }
-        return Swift.min(max, Swift.max(0, Int((Double(percent) * Double(max) / 100).rounded())))
+        let p = Swift.min(100, Swift.max(0, percent))
+        return Int((Double(p) * Double(max) / 100).rounded())
     }
 }
