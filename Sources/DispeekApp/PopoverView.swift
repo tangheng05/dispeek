@@ -382,7 +382,7 @@ private struct RowStyle: ButtonStyle {
     }
 }
 
-private extension LogicalSize {
+extension LogicalSize {
     var shown: String { "\(width) × \(height)" }
     var spoken: String { "\(width) by \(height)" }
 }

@@ -187,7 +187,8 @@ final class AppModel {
         case .switchTo(let mode):
             switchMode(of: state, to: mode, save: false)
         case .unavailable(let choice):
-            notices[key] = "\(Format.choice(choice)) isn't available right now. If HiDPI isn't set up for this monitor yet, set it up and replug."
+            let hint = choice.hidpi ? " If HiDPI isn't set up for this monitor yet, set it up and replug." : ""
+            notices[key] = "\(choice.size.shown)\(choice.hidpi ? " HiDPI" : "") at \(choice.rate) isn't available right now.\(hint)"
         case .paused:
             notices[key] = "Stopped restoring: something else keeps changing this display."
         }
@@ -196,7 +197,8 @@ final class AppModel {
 
     // A mode changed elsewhere becomes the saved one.
     private func modeChanged(on id: CGDirectDisplayID) {
-        guard let key = state(of: id)?.display.key, let current = DisplaySystem.catalog(for: id).current?.choice else { return }
+        guard let display = state(of: id)?.display, let current = DisplaySystem.catalog(for: id).current?.choice else { return }
+        let key = display.key
         let ours = expected[key]
         if current != ours {
             // One switch can report more than once, so it's forgotten only once another mode shows up.
@@ -206,9 +208,15 @@ final class AppModel {
         }
         guard pending(on: id) == nil else { return }
         let settings = store.settings[key]
-        if case .adopt(let choice) = policies[key, default: RestorePolicy()].modeChanged(
+        switch policies[key, default: RestorePolicy()].modeChanged(
             saved: settings.savedMode, keepMode: settings.keepMode, current: current, expected: ours, at: .now) {
+        case .adopt(let choice):
             store.update(key) { $0.savedMode = choice }
+        case .none where settings.keepMode && settings.savedMode != nil && current != settings.savedMode && current != ours:
+            // macOS reset it late, inside the guard after a connect or wake: check again once it settles.
+            restoreSoon(display)
+        default:
+            break
         }
     }
 
@@ -230,11 +238,13 @@ final class AppModel {
         do {
             try DisplaySystem.apply(target, to: state.id)
         } catch {
+            expected[key] = nil
             notices[key] = error.message(for: state.display)
             return false
         }
         // Like the CLI: only a mode the display really took counts.
         guard DisplaySystem.catalog(for: state.id).current?.choice == target.choice else {
+            expected[key] = nil
             notices[key] = "\(state.display.name) didn't switch to that mode."
             return false
         }

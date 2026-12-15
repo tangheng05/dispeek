@@ -56,8 +56,7 @@ final class StatusItemController {
         if popover.isShown {
             popover.performClose(nil)
         } else {
-            // A click on the icon first closes the popover (it's outside it), then fires this
-            // action; reopening right away would make it flicker, so treat it as the close.
+            // The icon click already closed it; don't reopen.
             guard Date.now.timeIntervalSince(lastClosed) > 0.3 else { return }
             model.refresh()
             setPopoverContent(visible: true)
