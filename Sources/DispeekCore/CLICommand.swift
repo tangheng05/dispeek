@@ -65,7 +65,9 @@ public enum CLICommand: Equatable, Sendable {
                 }
                 rate = RefreshRate(hz: hz)
             case "--display" where first != "list":
-                guard let value = rest.popFirst() else { throw UsageError("--display needs a name or id.") }
+                guard let value = rest.popFirst(), !value.isEmpty, !value.hasPrefix("-") else {
+                    throw UsageError("--display needs a name or id.")
+                }
                 display = value
             case _ where argument.hasPrefix("-"):
                 throw UsageError("Unknown option \"\(argument)\".")

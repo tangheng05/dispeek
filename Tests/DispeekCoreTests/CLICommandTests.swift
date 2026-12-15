@@ -28,6 +28,10 @@ import Testing
             #expect(throws: UsageError("--hz needs a number like 144.")) { try CLICommand.parse(["mode", "1920x1080", "--hz", hz]) }
         }
         #expect(throws: UsageError("--display needs a name or id.")) { try CLICommand.parse(["status", "--display"]) }
+        #expect(throws: UsageError("--display needs a name or id.")) { try CLICommand.parse(["mode", "1920x1080", "--display", "--hidpi"]) }
+        #expect(throws: UsageError("--display needs a name or id.")) { try CLICommand.parse(["mode", "1920x1080", "--display"]) }
+        #expect(throws: UsageError("--display needs a name or id.")) { try CLICommand.parse(["status", "--display", "--json"]) }
+        #expect(throws: UsageError("--display needs a name or id.")) { try CLICommand.parse(["status", "--display", ""]) }
         #expect(throws: UsageError("Unexpected argument \"2048x1152\".")) { try CLICommand.parse(["mode", "1920x1080", "2048x1152"]) }
         #expect(throws: UsageError("Unexpected argument \"foo\".")) { try CLICommand.parse(["list", "foo"]) }
         #expect(throws: UsageError("Unknown option \"--hidpi\".")) { try CLICommand.parse(["list", "--hidpi"]) }
