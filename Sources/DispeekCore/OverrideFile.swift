@@ -21,7 +21,7 @@ public struct OverrideFile: Equatable, Sendable {
         self.vendor = vendor
         self.product = product
         var seen = Set<LogicalSize>()
-        entries = sizes.filter { seen.insert($0).inserted }.flatMap { size in
+        entries = sizes.filter { Self.sizeLimit ~= $0.width && Self.sizeLimit ~= $0.height && seen.insert($0).inserted }.flatMap { size in
             [ScaleEntry(width: size.width * 2, height: size.height * 2, hidpi: false),
              ScaleEntry(width: size.width * 2, height: size.height * 2, hidpi: true)]
         }
@@ -58,6 +58,8 @@ public struct OverrideFile: Equatable, Sendable {
     public var hidpiSizes: [LogicalSize] {
         Set(entries.filter(\.hidpi).map { LogicalSize($0.width / 2, $0.height / 2) }).sorted()
     }
+
+    public static let sizeLimit = 1...8192
 
     public static let root = "/Library/Displays/Contents/Resources/Overrides"
 

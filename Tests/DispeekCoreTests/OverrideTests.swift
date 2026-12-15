@@ -18,6 +18,11 @@ import Testing
         #expect(OverrideFile(vendor: 1, product: 2, sizes: [LogicalSize(1920, 1080), LogicalSize(1920, 1080)]).entries.count == 2)
     }
 
+    @Test func oversizedSizesDropped() {
+        let file = OverrideFile(vendor: 1, product: 2, sizes: [LogicalSize(8193, 100), LogicalSize(0, 5), LogicalSize(Int.max, 1), LogicalSize(8192, 8192)])
+        #expect(file.hidpiSizes == [LogicalSize(8192, 8192)])
+    }
+
     @Test func decodesBetterDisplayFile() throws {
         let file = try #require(OverrideFile(data: Fixture.betterDisplayOverride()))
         #expect(file.vendor == 0x5a63 && file.product == 0x3041)
@@ -51,19 +56,24 @@ import Testing
 
     @Test func installAndRemoveCommands() {
         let path = OverrideFile.path(vendor: 0x5a63, product: 0x3041)
-        #expect(OverrideCommand.install(from: "/tmp/x/o.plist", to: path) ==
-            "mkdir -p '/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-5a63' && install -m 0644 -o root -g wheel '/tmp/x/o.plist' '\(path)'")
-        #expect(OverrideCommand.remove(path) ==
-            "rm -f '\(path)' && (rmdir '/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-5a63' 2>/dev/null || true)")
+        let dir = "/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-5a63"
+        #expect(OverrideCommand.install(from: "/tmp/x/o.plist", to: path, expecting: .absent) ==
+            "[ ! -e '\(path)' ] || { echo dispeek-file-changed >&2; exit 3; }; mkdir -p '\(dir)' && install -m 0644 -o root -g wheel '/tmp/x/o.plist' '\(path)'")
+        #expect(OverrideCommand.install(from: "/tmp/x/o.plist", to: path, expecting: .same(as: "/b/backup")) ==
+            "cmp -s '/b/backup' '\(path)' || { echo dispeek-file-changed >&2; exit 3; }; mkdir -p '\(dir)' && install -m 0644 -o root -g wheel '/tmp/x/o.plist' '\(path)'")
+        #expect(OverrideCommand.remove(path, expecting: .same(as: "/tmp/x/current")) ==
+            "cmp -s '/tmp/x/current' '\(path)' || { echo dispeek-file-changed >&2; exit 3; }; rm -f '\(path)' && (rmdir '\(dir)' 2>/dev/null || true)")
         #expect(OverrideCommand.appleScript(#"echo "a\b""#) == #"do shell script "echo \"a\\b\"" with administrator privileges"#)
     }
 
     @Test func commandRejectsUnsafePaths() {
-        #expect(OverrideCommand.install(from: "/tmp/it's", to: "/x/y") == nil)
-        #expect(OverrideCommand.install(from: "/tmp/a\nb", to: "/x/y") == nil)
-        #expect(OverrideCommand.remove("relative/path") == nil)
-        #expect(OverrideCommand.install(from: "/x/a'\u{301}", to: "/x/y") == nil)
-        #expect(OverrideCommand.remove("/x/a\r\nb") == nil)
-        #expect(OverrideCommand.remove("/y") == nil)
+        #expect(OverrideCommand.install(from: "/tmp/it's", to: "/x/y", expecting: .absent) == nil)
+        #expect(OverrideCommand.install(from: "/tmp/a\nb", to: "/x/y", expecting: .absent) == nil)
+        #expect(OverrideCommand.remove("relative/path", expecting: .absent) == nil)
+        #expect(OverrideCommand.install(from: "/x/a'\u{301}", to: "/x/y", expecting: .absent) == nil)
+        #expect(OverrideCommand.remove("/x/a\r\nb", expecting: .absent) == nil)
+        #expect(OverrideCommand.remove("/y", expecting: .absent) == nil)
+        #expect(OverrideCommand.remove("/x/y", expecting: .same(as: "/tmp/it's")) == nil)
+        #expect(OverrideCommand.install(from: "/x/a", to: "/x/y", expecting: .same(as: "/x/b\nc")) == nil)
     }
 }

@@ -75,7 +75,9 @@ public enum CLICommand: Equatable, Sendable {
                 rate = RefreshRate(hz: hz)
             case "--sizes" where first == "hidpi" && positional.first == "install":
                 let parsed = rest.popFirst().map { $0.split(separator: ",", omittingEmptySubsequences: false).map { LogicalSize(parsing: String($0)) } }
-                guard let parsed, !parsed.isEmpty, !parsed.contains(nil) else {
+                let limit = OverrideFile.sizeLimit
+                guard let parsed, !parsed.isEmpty,
+                      parsed.allSatisfy({ $0.map { limit ~= $0.width && limit ~= $0.height } ?? false }) else {
                     throw UsageError("--sizes needs sizes like 1920x1080,2048x1152.")
                 }
                 sizes = parsed.compactMap { $0 }

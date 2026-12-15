@@ -3,7 +3,7 @@ import DispeekCore
 import Foundation
 
 enum OverrideFailure: Error, Equatable {
-    case cancelled, builtIn, noSizes, notOurs, nothingInstalled, failed(String)
+    case cancelled, builtIn, noSizes, notOurs, nothingInstalled, changed, backupMissing, failed(String)
 }
 
 struct OverrideJob: Sendable {
@@ -12,13 +12,12 @@ struct OverrideJob: Sendable {
     let path: String
     let expected: Data?
     let backup: String?
-    // The new file to copy in; nil for a remove.
-    let temp: String?
-
-    var isInstall: Bool { temp != nil }
+    let isInstall: Bool
+    // Holds the new file and a snapshot of the current one.
+    let folder: String
 
     func discard() {
-        if let temp { try? FileManager.default.removeItem(atPath: temp) }
+        try? FileManager.default.removeItem(atPath: folder)
     }
 }
 
@@ -34,58 +33,63 @@ enum OverrideInstaller {
     static func prepareInstall(_ sizes: [LogicalSize], for display: ExternalDisplay, store: SettingsStore,
                                root: String = OverrideFile.root, backups: String = backups) throws(OverrideFailure) -> OverrideJob {
         guard CGDisplayIsBuiltin(display.id) == 0 else { throw .builtIn }
-        guard !sizes.isEmpty else { throw .noSizes }
-        let (pair, path) = location(of: display, root: root)
         let file = OverrideFile(vendor: display.key.vendor, product: display.key.model, sizes: sizes)
-        let temp = FileManager.default.temporaryDirectory.appending(path: "dispeek-override-\(UUID().uuidString)")
-        let tempPath = temp.path(percentEncoded: false)
-        let written: Data
-        do {
-            try file.encoded().write(to: temp)
-            written = try Data(contentsOf: temp)
-        } catch {
-            try? FileManager.default.removeItem(at: temp)
-            throw .failed(error.localizedDescription)
-        }
-        guard OverrideFile(data: written) == file, let shell = OverrideCommand.install(from: tempPath, to: path) else {
-            try? FileManager.default.removeItem(at: temp)
-            throw .failed("dispeek couldn't prepare the file.")
-        }
-        let backup: String?
-        switch state(of: display, store: store, root: root) {
-        case .none: backup = nil
-        case .ours: backup = store.settings.overrides[pair]?.backup
-        case .foreign:
-            do {
-                backup = try save(path, as: "DisplayVendorID-\(hex(display.key.vendor))-DisplayProductID-\(hex(display.key.model))", in: backups)
-            } catch {
-                try? FileManager.default.removeItem(at: temp)
-                throw .failed("dispeek couldn't save the current file: \(error.localizedDescription)")
+        guard !file.entries.isEmpty else { throw .noSizes }
+        let (pair, path) = location(of: display, root: root)
+        let current = FileManager.default.contents(atPath: path)
+        let folder = try makeFolder()
+        do throws(OverrideFailure) {
+            let new = try write(file.encoded(), to: "\(folder)/override")
+            guard let written = FileManager.default.contents(atPath: new), OverrideFile(data: written) == file else {
+                throw .failed("dispeek couldn't prepare the file.")
             }
+            let expect: OverrideCommand.Expect
+            let backup: String?
+            switch OverrideState.of(current, recorded: store.settings.overrides[pair]) {
+            case .none:
+                (expect, backup) = (.absent, nil)
+            case .ours:
+                (expect, backup) = (.same(as: try write(current, to: "\(folder)/current")), store.settings.overrides[pair]?.backup)
+            case .foreign:
+                try createFolder(backups)
+                let saved = try write(current, to: "\(backups)/DisplayVendorID-\(hex(display.key.vendor))-DisplayProductID-\(hex(display.key.model))-\(stamp())")
+                (expect, backup) = (.same(as: saved), saved)
+            }
+            guard let shell = OverrideCommand.install(from: new, to: path, expecting: expect) else { throw .failed(unsafe) }
+            return OverrideJob(shell: shell, pair: pair, path: path, expected: written, backup: backup, isInstall: true, folder: folder)
+        } catch {
+            try? FileManager.default.removeItem(atPath: folder)
+            throw error
         }
-        return OverrideJob(shell: shell, pair: pair, path: path, expected: written, backup: backup, temp: tempPath)
     }
 
     static func prepareRemove(for display: ExternalDisplay, store: SettingsStore,
                               root: String = OverrideFile.root) throws(OverrideFailure) -> OverrideJob {
         guard CGDisplayIsBuiltin(display.id) == 0 else { throw .builtIn }
         let (pair, path) = location(of: display, root: root)
-        switch state(of: display, store: store, root: root) {
+        let current = FileManager.default.contents(atPath: path)
+        let backup = store.settings.overrides[pair]?.backup
+        switch OverrideState.of(current, recorded: store.settings.overrides[pair]) {
         case .none: throw .nothingInstalled
         case .foreign: throw .notOurs
         case .ours: break
         }
-        let shell: String?
-        let expected: Data?
-        let backup = store.settings.overrides[pair]?.backup
-        if let backup, let data = FileManager.default.contents(atPath: backup) {
-            (shell, expected) = (OverrideCommand.install(from: backup, to: path), data)
-        } else {
-            (shell, expected) = (OverrideCommand.remove(path), nil)
+        let restored = backup.flatMap { FileManager.default.contents(atPath: $0) }
+        if backup != nil && restored == nil { throw .backupMissing }
+        let folder = try makeFolder()
+        do throws(OverrideFailure) {
+            let snapshot = OverrideCommand.Expect.same(as: try write(current, to: "\(folder)/current"))
+            let shell = if let backup {
+                OverrideCommand.install(from: backup, to: path, expecting: snapshot)
+            } else {
+                OverrideCommand.remove(path, expecting: snapshot)
+            }
+            guard let shell else { throw .failed(unsafe) }
+            return OverrideJob(shell: shell, pair: pair, path: path, expected: restored, backup: backup, isInstall: false, folder: folder)
+        } catch {
+            try? FileManager.default.removeItem(atPath: folder)
+            throw error
         }
-        guard let shell else { throw .failed("dispeek won't pass that path to the shell.") }
-        return OverrideJob(shell: shell, pair: pair, path: path, expected: expected,
-                           backup: expected == nil ? nil : backup, temp: nil)
     }
 
     nonisolated static func runAsAdmin(_ shell: String) -> OverrideFailure? {
@@ -94,12 +98,17 @@ enum OverrideInstaller {
         process.arguments = ["-e", OverrideCommand.appleScript(shell)]
         let errors = Pipe()
         process.standardError = errors
+        process.standardOutput = FileHandle.nullDevice
         do { try process.run() } catch { return .failed(error.localizedDescription) }
         let output = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus != 0 else { return nil }
-        let text = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.contains("(-128)") ? .cancelled : .failed(text)
+        return process.terminationStatus == 0 ? nil : failure(String(decoding: output, as: UTF8.self))
+    }
+
+    nonisolated static func failure(_ stderr: String) -> OverrideFailure {
+        let text = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.contains("(-128)") { return .cancelled }
+        return text.contains(OverrideCommand.changedMarker) ? .changed : .failed(text)
     }
 
     static func finish(_ job: OverrideJob, store: SettingsStore) throws(OverrideFailure) {
@@ -118,6 +127,8 @@ enum OverrideInstaller {
         case .noSizes: "\(display.name) has no HiDPI sizes to add."
         case .notOurs: "The HiDPI file for \(display.name) was made by another app, so dispeek left it alone."
         case .nothingInstalled: "dispeek hasn't added HiDPI sizes for \(display.name)."
+        case .changed: "The HiDPI file for \(display.name) changed while dispeek was waiting for your password. Try again."
+        case .backupMissing: "The backup of the previous HiDPI file for \(display.name) is missing, so dispeek left its own file in place."
         case .failed(let text): "Couldn't change the HiDPI file: \(text)"
         }
     }
@@ -127,14 +138,36 @@ enum OverrideInstaller {
         return (OverrideFile.pairKey(vendor: vendor, product: product), OverrideFile.path(vendor: vendor, product: product, root: root))
     }
 
-    private static func save(_ path: String, as name: String, in folder: String) throws -> String {
+    private static let unsafe = "dispeek won't pass that path to the shell."
+
+    private static func makeFolder() throws(OverrideFailure) -> String {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "dispeek-\(UUID().uuidString)").path(percentEncoded: false)
+        try createFolder(folder)
+        return folder
+    }
+
+    private static func createFolder(_ path: String) throws(OverrideFailure) {
+        do {
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        } catch {
+            throw .failed(error.localizedDescription)
+        }
+    }
+
+    private static func write(_ data: Data?, to path: String) throws(OverrideFailure) -> String {
+        do {
+            try (data ?? Data()).write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+        } catch {
+            throw .failed(error.localizedDescription)
+        }
+        return path
+    }
+
+    private static func stamp() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        let target = "\(folder)/\(name)-\(formatter.string(from: Date()))"
-        try FileManager.default.copyItem(atPath: path, toPath: target)
-        return target
+        return formatter.string(from: Date())
     }
 
     private static func hex(_ value: UInt32) -> String { String(value, radix: 16) }
