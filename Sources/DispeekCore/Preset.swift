@@ -46,6 +46,10 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         return catalog.resolve(size: size, hidpi: hidpi, rate: rate).map { $0 }
     }
 
+    public var levels: [(vcp: VCP, percent: Int)] {
+        [brightness.map { (.brightness, $0) }, contrast.map { (.contrast, $0) }].compactMap { $0 }
+    }
+
     // `brightness` and `contrast` are the sliders, nil while the monitor doesn't answer.
     public func isActive(in catalog: ModeCatalog, brightness: Double?, contrast: Int?) -> Bool {
         guard size != nil || self.brightness != nil || self.contrast != nil,

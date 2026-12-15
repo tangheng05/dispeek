@@ -42,6 +42,9 @@ final class AppModel {
     @ObservationIgnored private var loginRequested = false
     // Kept apart from `displays`, so a refresh doesn't drop them.
     @ObservationIgnored private var notices: [DisplayKey: String] = [:]
+    @ObservationIgnored private var presetNotices: [DisplayKey: String] = [:]
+    // Their HiDPI file changed, and it's only read when they connect.
+    @ObservationIgnored private var replugs: Set<DisplayKey> = []
     @ObservationIgnored private var policies: [DisplayKey: RestorePolicy] = [:]
     // The target of dispeek's own last switch, so its callbacks aren't taken for a change made elsewhere.
     @ObservationIgnored private var expected: [DisplayKey: ModeChoice] = [:]
@@ -71,12 +74,15 @@ final class AppModel {
     func refresh() {
         let found = DisplaySystem.externalDisplays()
         let settings = store.settings
-        notices = notices.filter { key, _ in found.contains { $0.key == key } }
+        let keys = Set(found.map(\.key))
+        notices = notices.filter { keys.contains($0.key) }
+        presetNotices = presetNotices.filter { keys.contains($0.key) }
+        replugs.formIntersection(keys)
         displays = found.map { display in
             let catalog = DisplaySystem.catalog(for: display.id)
             // Until the replug, the new file isn't in use even if older HiDPI sizes are.
-            let active = catalog.hasHiDPIAboveHalf && notices[display.key] != Self.replugNotice(display)
-            return DisplayState(display: display, catalog: catalog, settings: settings[display.key], notice: notices[display.key],
+            let active = catalog.hasHiDPIAboveHalf && !replugs.contains(display.key)
+            return DisplayState(display: display, catalog: catalog, settings: settings[display.key], notice: notice(for: display),
                                 hidpi: OverrideInstaller.state(of: display, store: store), hidpiActive: active,
                                 controls: brightness.controls(for: display))
         }
@@ -205,7 +211,8 @@ final class AppModel {
                     throw failure
                 }
                 try OverrideInstaller.finish(job, store: store)
-                notices[display.key] = Self.replugNotice(display)
+                notices[display.key] = nil
+                replugs.insert(display.key)
             } catch .cancelled {
             } catch {
                 notices[display.key] = OverrideInstaller.message(for: error, display: display)
@@ -214,8 +221,19 @@ final class AppModel {
         }
     }
 
-    private static func replugNotice(_ display: ExternalDisplay) -> String {
-        "Unplug and replug \(display.name) (or restart) to apply."
+    // MARK: Notices
+
+    private func notice(for display: ExternalDisplay) -> String? {
+        let replug = replugs.contains(display.key) ? "Unplug and replug \(display.name) (or restart) to apply." : nil
+        let lines = [replug, notices[display.key], presetNotices[display.key]].compactMap { $0 }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    // Nil once a preset worked.
+    func showPresetNotice(_ notice: String?, on display: ExternalDisplay) {
+        guard presetNotices[display.key] != notice else { return }
+        presetNotices[display.key] = notice
+        refresh()
     }
 
     // MARK: Keep or revert
@@ -314,7 +332,7 @@ final class AppModel {
         case .connected(let id):
             if countdown?.display == id { revertPending() }
             if let display = DisplaySystem.externalDisplays().first(where: { $0.id == id }) {
-                if notices[display.key] == Self.replugNotice(display) { notices[display.key] = nil }
+                replugs.remove(display.key)
                 restoreSoon(display)
             }
         case .woke:
@@ -431,16 +449,12 @@ final class AppModel {
         }
         if save { store.update(key) { $0.savedMode = target.choice } }
         notices[key] = nil
+        presetNotices[key] = nil
         return true
     }
 
     func state(of id: CGDirectDisplayID) -> DisplayState? {
         displays.first { $0.id == id }
-    }
-
-    func show(_ notice: String, on state: DisplayState) {
-        notices[state.display.key] = notice
-        refresh()
     }
 
     #if DEBUG

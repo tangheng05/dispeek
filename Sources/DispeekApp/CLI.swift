@@ -171,14 +171,21 @@ enum CLI {
         } else {
             print(display.name)
         }
-        if let brightness = preset.brightness {
-            let now = level(.brightness, of: display, ddc)
-            show(.brightness, set(.brightness, to: CombinedBrightness(slider: Double(brightness)).raw(max: now.max), from: now, on: display, ddc, store))
-            if Double(brightness) <= CombinedBrightness.split { print("The backlight is at its lowest. Dimming further needs the app.") }
+        var skipped: [String] = []
+        for (vcp, percent) in preset.levels {
+            guard case .value(let raw, let max) = read(vcp, of: display, ddc) else {
+                skipped.append("\(vcp)")
+                continue
+            }
+            let target = vcp == .brightness ? CombinedBrightness(slider: Double(percent)).raw(max: max) : DDCPacket.raw(percent, max: max)
+            // The list shows the app's slider, which is another scale.
+            show(vcp == .brightness ? "Backlight" : "Contrast", set(vcp, to: target, from: (raw, max), on: display, ddc, store))
+            if vcp == .brightness, Double(percent) < CombinedBrightness.split {
+                print("The backlight is at its lowest. Dimming further needs the app.")
+            }
         }
-        if let contrast = preset.contrast {
-            let now = level(.contrast, of: display, ddc)
-            show(.contrast, set(.contrast, to: DDCPacket.raw(contrast, max: now.max), from: now, on: display, ddc, store))
+        guard skipped.isEmpty else {
+            fail("Skipped \(skipped.joined(separator: " and ")), which \(display.name) can't change right now.", .unsupported)
         }
         exit(0)
     }
@@ -211,7 +218,7 @@ enum CLI {
             }
             now = set(vcp, to: target, from: now, on: display, ddc, store)
         }
-        show(vcp, now)
+        show("\(vcp)".capitalized, now)
         exit(0)
     }
 
@@ -256,8 +263,8 @@ enum CLI {
         return now
     }
 
-    private static func show(_ vcp: VCP, _ level: (raw: Int, max: Int)) {
-        print("\("\(vcp)".capitalized): \(DDCPacket.percent(level.raw, max: level.max)) %")
+    private static func show(_ name: String, _ level: (raw: Int, max: Int)) {
+        print("\(name): \(DDCPacket.percent(level.raw, max: level.max)) %")
     }
 
     private static func runOverride(_ display: ExternalDisplay, _ store: SettingsStore,

@@ -23,9 +23,9 @@ final class MonitorControls {
     @ObservationIgnored fileprivate var answered: [VCP: Bool] = [:]
     @ObservationIgnored fileprivate var moves: [VCP: Int] = [:]
     @ObservationIgnored fileprivate var brightnessWrites = 0
+    // Counted, so one that waits for an answer doesn't undo a newer one.
+    @ObservationIgnored fileprivate var presets = 0
     @ObservationIgnored fileprivate var dragging: Set<VCP> = []
-    // From a preset, until the monitor first answers.
-    @ObservationIgnored fileprivate var wanted: [VCP: Int] = [:]
     // A read came in during a drag, so another one follows it.
     @ObservationIgnored fileprivate var readMissed = false
     // Only with the backlight at 0 and a slider to undo it; a new monitor gets the benefit of the doubt.
@@ -122,12 +122,18 @@ final class BrightnessModel {
 
     // MARK: Reading
 
-    private func read(_ id: CGDirectDisplayID) {
-        guard !ddc.safeMode, let controls = monitors[id] else { return }
+    // `done` runs after the last answer, also if the display is gone by then.
+    private func read(_ id: CGDirectDisplayID, done: (@MainActor () -> Void)? = nil) {
+        guard !ddc.safeMode, let controls = monitors[id] else { done?(); return }
         controls.readMissed = !controls.dragging.isEmpty
-        for vcp in [VCP.brightness, .contrast] where !controls.dragging.contains(vcp) {
+        let free = [VCP.brightness, .contrast].filter { !controls.dragging.contains($0) }
+        if free.isEmpty { done?() }
+        var waiting = free.count
+        for vcp in free {
             let moves = controls.moves[vcp]
             ddc.read(vcp, on: id) { [weak self, weak controls] reply in
+                waiting -= 1
+                defer { if waiting == 0 { done?() } }
                 guard let self, let controls, monitors[id] === controls else { return }
                 if controls.dragging.contains(vcp) { controls.readMissed = true }
                 // The user's newer position wins over an older answer.
@@ -163,7 +169,6 @@ final class BrightnessModel {
             dimmer.recapture(id)
             dim(id, controls)
         }
-        if let percent = controls.wanted.removeValue(forKey: vcp) { move(vcp, to: percent, on: id) }
     }
 
     // MARK: Monitor sliders
@@ -189,13 +194,21 @@ final class BrightnessModel {
         controls.dragging.forEach { endDrag(controls, $0) }
     }
 
-    // DDC waits by itself while a mode switch settles.
-    func apply(_ preset: Preset, on id: CGDirectDisplayID) {
-        guard let controls = monitors[id] else { return }
-        for (vcp, percent) in [(VCP.brightness, preset.brightness), (.contrast, preset.contrast)] {
-            guard let percent else { continue }
-            if controls.answered[vcp] == nil { controls.wanted[vcp] = percent } else { move(vcp, to: percent, on: id) }
+    // DDC waits by itself while a mode switch settles. `skipped` gets what the monitor can't do, if anything.
+    func apply(_ preset: Preset, on id: CGDirectDisplayID, skipped: @escaping @MainActor ([VCP]) -> Void) {
+        let levels = preset.levels
+        guard !levels.isEmpty, let controls = monitors[id] else { return }
+        controls.presets += 1
+        guard ddc.safeMode || levels.allSatisfy({ controls.answered[$0.vcp] != nil }) else {
+            let number = controls.presets
+            return read(id) { [weak self, weak controls] in
+                guard let self, let controls, monitors[id] === controls, controls.presets == number else { return }
+                apply(preset, on: id, skipped: skipped)
+            }
         }
+        for (vcp, percent) in levels where controls.levels[vcp] != nil { move(vcp, to: percent, on: id) }
+        let missing = levels.map(\.vcp).filter { controls.levels[$0] == nil }
+        if !missing.isEmpty { skipped(missing) }
     }
 
     private func move(_ vcp: VCP, to percent: Int, on id: CGDirectDisplayID) {
