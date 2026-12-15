@@ -82,6 +82,13 @@ private struct DisplaySection: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, inset)
                 }
+                if model.betterDisplayRunning {
+                    Text("BetterDisplay is running too. Quit it before you rely on dispeek (see the README).")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, inset)
+                }
                 VStack(spacing: 0) {
                     chevron
                     // Clipped, so the details slide out from under the chevron instead of fading over the rows below.
@@ -235,24 +242,11 @@ private struct DisplaySection: View {
                     model.setKeepMode($0, on: state.id)
                 }
             }
-            if model.betterDisplayRunning {
-                Text("BetterDisplay is running too. Quit it before you rely on dispeek (see the README).")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, inset)
-            }
         }
     }
 
     private var hidpi: some View {
-        let ours: Bool
-        let foreign: Bool
-        switch state.hidpi {
-        case .none: (ours, foreign) = (false, false)
-        case .ours: (ours, foreign) = (true, false)
-        case .foreign: (ours, foreign) = (false, true)
-        }
+        let ours = if case .ours = state.hidpi { true } else { false }
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("HiDPI sizes")
@@ -263,7 +257,7 @@ private struct DisplaySection: View {
             .frame(minHeight: 24)
             .padding(.horizontal, inset)
             .accessibilityElement(children: .combine)
-            if foreign {
+            if case .foreign = state.hidpi {
                 Text("Set up by another app. Adding replaces it and keeps a backup.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -401,6 +395,7 @@ private struct Symbol: View {
         Image(systemName: name)
             .foregroundStyle(.secondary)
             .frame(width: 20)
+            .accessibilityHidden(true)
     }
 }
 

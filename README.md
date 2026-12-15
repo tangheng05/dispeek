@@ -13,13 +13,13 @@ with its own HiDPI sizes. Hardware brightness is planned.
 - Keeps your chosen mode after replugging and sleep ("Keep this mode after replug and sleep").
 - Asks "Keep or revert" after a refresh-rate change, and reverts by itself after 15 seconds if you don't
   confirm (no stuck black screen).
-- Adds its own HiDPI sizes for the monitor, such as "looks like 1920×1080" on a 1440p panel. The default
-  sizes are 62.5, 75, 80 and 90 % of native (1600×900, 1920×1080, 2048×1152 and 2304×1296 on 2560×1440).
-  It asks for your admin password once, through the standard macOS prompt. If another app's file is there,
-  it is backed up first to `~/Library/Application Support/dispeek/backups`, and Remove puts it back.
-  Unplug and replug the monitor, or restart, to apply the change. Use "Add HiDPI sizes" / "Remove HiDPI
-  sizes" in the popover's expanded section, or `dispeek hidpi`.
 - A `dispeek` command for scripts, built into the app binary.
+- Its own HiDPI sizes, 62.5, 75, 80 and 90 % of native (1920×1080 HiDPI on a 1440p panel, for example),
+  from "Add HiDPI sizes" in the popover or `dispeek hidpi`.
+
+Adding HiDPI sizes asks for your admin password, backs up another app's file to
+`~/Library/Application Support/dispeek/backups` first (Remove puts it back), and takes effect after you
+unplug and replug the monitor or restart.
 
 ## Planned
 
@@ -52,8 +52,9 @@ dispeek hidpi install [--sizes <list>] [--display <name|id>]
 
 ## What it never does
 
-- Change the built-in display.
-- Touch any file except the one HiDPI file for your monitor (with your password) and its backup.
+- Change the built-in display (a brightness slider for it is planned).
+- Touch any file except the one HiDPI file and its vendor folder (with your password), backups in
+  `~/Library/Application Support/dispeek`, a temp file, and its own preferences.
 - Run anything as root in the background.
 - Connect to the internet.
 - Poll in the background.

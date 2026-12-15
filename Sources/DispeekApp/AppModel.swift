@@ -47,8 +47,10 @@ final class AppModel {
         notices = notices.filter { key, _ in found.contains { $0.key == key } }
         displays = found.map { display in
             let catalog = DisplaySystem.catalog(for: display.id)
+            // Until the replug, the new file isn't in use even if older HiDPI sizes are.
+            let active = catalog.hasHiDPIAboveHalf && notices[display.key] != Self.replugNotice(display)
             return DisplayState(display: display, catalog: catalog, settings: settings[display.key], notice: notices[display.key],
-                                hidpi: OverrideInstaller.state(of: display, store: store), hidpiActive: catalog.hasHiDPIAboveHalf)
+                                hidpi: OverrideInstaller.state(of: display, store: store), hidpiActive: active)
         }
         betterDisplayRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "pro.betterdisplay.BetterDisplay" }
     }
