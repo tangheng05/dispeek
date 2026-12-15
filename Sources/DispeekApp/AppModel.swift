@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import DispeekCore
 import Foundation
@@ -8,6 +9,8 @@ struct DisplayState: Identifiable {
     var catalog: ModeCatalog
     var settings: DisplaySettings
     var notice: String?
+    var hidpi: OverrideState = .none
+    var hidpiActive = false
     var id: CGDirectDisplayID { display.id }
 }
 
@@ -17,6 +20,7 @@ final class AppModel {
     private(set) var displays: [DisplayState] = []
     private(set) var countdown: (display: CGDirectDisplayID, countdown: RevertCountdown)? = nil
     private(set) var secondsLeft = 0
+    private(set) var betterDisplayRunning = false
 
     @ObservationIgnored private let store = SettingsStore()
     @ObservationIgnored private var monitor: DisplayMonitor?
@@ -27,6 +31,7 @@ final class AppModel {
     @ObservationIgnored private var expected: [DisplayKey: ModeChoice] = [:]
     @ObservationIgnored private var restoreChecks: [CGDirectDisplayID: Task<Void, Never>] = [:]
     @ObservationIgnored private var countdownTick: Task<Void, Never>?
+    @ObservationIgnored private var overrideRunning = false
     @ObservationIgnored private lazy var panel = KeepOrRevertPanel(model: self)
 
     func start() {
@@ -41,9 +46,11 @@ final class AppModel {
         let settings = store.settings
         notices = notices.filter { key, _ in found.contains { $0.key == key } }
         displays = found.map { display in
-            DisplayState(display: display, catalog: DisplaySystem.catalog(for: display.id),
-                         settings: settings[display.key], notice: notices[display.key])
+            let catalog = DisplaySystem.catalog(for: display.id)
+            return DisplayState(display: display, catalog: catalog, settings: settings[display.key], notice: notices[display.key],
+                                hidpi: OverrideInstaller.state(of: display, store: store), hidpiActive: catalog.hasHiDPIAboveHalf)
         }
+        betterDisplayRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "pro.betterdisplay.BetterDisplay" }
     }
 
     func select(_ option: SizeOption, on id: CGDirectDisplayID) {
@@ -71,6 +78,57 @@ final class AppModel {
         guard let state = state(of: id) else { return }
         store.update(state.display.key) { $0.showAllSizes = on }
         refresh()
+    }
+
+    // MARK: HiDPI override
+
+    func installHiDPI(on id: CGDirectDisplayID) {
+        guard let state = state(of: id) else { return }
+        runOverride(on: state.display) { () throws(OverrideFailure) in
+            guard let native = state.catalog.native else { throw .noSizes }
+            return try OverrideInstaller.prepareInstall(ModeCatalog.defaultFavorites(native: native), for: state.display, store: store)
+        }
+    }
+
+    func removeHiDPI(on id: CGDirectDisplayID) {
+        guard let state = state(of: id) else { return }
+        runOverride(on: state.display) { () throws(OverrideFailure) in
+            try OverrideInstaller.prepareRemove(for: state.display, store: store)
+        }
+    }
+
+    private func runOverride(on display: ExternalDisplay, _ prepare: () throws(OverrideFailure) -> OverrideJob) {
+        guard !overrideRunning else { return }
+        let job: OverrideJob
+        do throws(OverrideFailure) {
+            job = try prepare()
+        } catch {
+            notices[display.key] = OverrideInstaller.message(for: error, display: display)
+            refresh()
+            return
+        }
+        overrideRunning = true
+        Task {
+            // The password prompt blocks until it's answered.
+            let failure = await Task.detached { OverrideInstaller.runAsAdmin(job.shell) }.value
+            overrideRunning = false
+            do throws(OverrideFailure) {
+                if let failure {
+                    job.discard()
+                    throw failure
+                }
+                try OverrideInstaller.finish(job, store: store)
+                notices[display.key] = Self.replugNotice(display)
+            } catch .cancelled {
+            } catch {
+                notices[display.key] = OverrideInstaller.message(for: error, display: display)
+            }
+            refresh()
+        }
+    }
+
+    private static func replugNotice(_ display: ExternalDisplay) -> String {
+        "Unplug and replug \(display.name) (or restart) to apply."
     }
 
     // MARK: Keep or revert
@@ -150,7 +208,10 @@ final class AppModel {
         switch event {
         case .connected(let id):
             if countdown?.display == id { revertPending() }
-            if let display = DisplaySystem.externalDisplays().first(where: { $0.id == id }) { restoreSoon(display) }
+            if let display = DisplaySystem.externalDisplays().first(where: { $0.id == id }) {
+                if notices[display.key] == Self.replugNotice(display) { notices[display.key] = nil }
+                restoreSoon(display)
+            }
         case .woke:
             if countdown != nil { revertPending() }
             for display in DisplaySystem.externalDisplays() { restoreSoon(display) }
@@ -258,7 +319,7 @@ final class AppModel {
     }
 
     #if DEBUG
-    func loadSample(countdown seconds: Int? = nil) {
+    func loadSample(countdown seconds: Int? = nil, foreign: Bool = false) {
         var modes: [DisplayModeInfo] = []
         func add(_ width: Int, _ height: Int, hidpi: Bool, native: Bool = false) {
             for hz in [144.0, 120, 100, 60] {
@@ -277,7 +338,10 @@ final class AppModel {
         settings.savedMode = catalog.current?.choice
         let display = ExternalDisplay(id: 9_999, key: DisplayKey(vendor: 0x5a63, model: 0x3041, serial: 0x1010101),
                                       name: "VX2756-2K-PRO")
-        displays = [DisplayState(display: display, catalog: catalog, settings: settings, notice: nil)]
+        let sizes = [LogicalSize(1920, 1080), LogicalSize(2048, 1152)]
+        displays = [DisplayState(display: display, catalog: catalog, settings: settings, notice: nil,
+                                 hidpi: foreign ? .foreign(sizes) : .ours(sizes), hidpiActive: true)]
+        betterDisplayRunning = foreign
         if let seconds, let current = catalog.current {
             let proposed = ModeChoice(size: current.size, hidpi: current.isHiDPI, rate: RefreshRate(hz: 120))
             countdown = (display.id, RevertCountdown(previous: current.choice, proposed: proposed, startedAt: .now))

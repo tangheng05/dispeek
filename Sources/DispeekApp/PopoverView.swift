@@ -224,6 +224,7 @@ private struct DisplaySection: View {
         VStack(alignment: .leading, spacing: 6) {
             SizeList(options: state.catalog.sizeOptions(favorites: favorites, showAll: state.settings.showAllSizes),
                      showAll: state.settings.showAllSizes) { model.select($0, on: state.id) }
+            hidpi
             VStack(spacing: 0) {
                 SwitchRow(title: "Show all sizes", isOn: state.settings.showAllSizes) {
                     model.setShowAllSizes($0, on: state.id)
@@ -234,6 +235,51 @@ private struct DisplaySection: View {
                     model.setKeepMode($0, on: state.id)
                 }
             }
+            if model.betterDisplayRunning {
+                Text("BetterDisplay is running too. Quit it before you rely on dispeek (see the README).")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, inset)
+            }
+        }
+    }
+
+    private var hidpi: some View {
+        let ours: Bool
+        let foreign: Bool
+        switch state.hidpi {
+        case .none: (ours, foreign) = (false, false)
+        case .ours: (ours, foreign) = (true, false)
+        case .foreign: (ours, foreign) = (false, true)
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("HiDPI sizes")
+                Spacer(minLength: 12)
+                Text(state.hidpi == .none ? "None" : state.hidpiActive ? "Active" : "Not active yet")
+                    .foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 24)
+            .padding(.horizontal, inset)
+            .accessibilityElement(children: .combine)
+            if foreign {
+                Text("Set up by another app. Adding replaces it and keeps a backup.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, inset)
+                    .padding(.bottom, 4)
+            }
+            Button {
+                if ours { model.removeHiDPI(on: state.id) } else { model.installHiDPI(on: state.id) }
+            } label: {
+                HStack(spacing: 8) {
+                    Symbol(ours ? "minus.circle" : "plus.circle")
+                    Text(ours ? "Remove HiDPI sizes" : "Add HiDPI sizes")
+                }
+            }
+            .buttonStyle(RowStyle())
         }
     }
 }

@@ -9,11 +9,14 @@ enum Snapshots {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let sample = AppModel()
         sample.loadSample()
+        let foreign = AppModel()
+        foreign.loadSample(foreign: true)
         let shots: [(String, AppModel, Bool, NSAppearance.Name)] = [
             ("popover", sample, false, .darkAqua),
             ("popover-light", sample, false, .aqua),
             ("popover-expanded", sample, true, .darkAqua),
             ("popover-expanded-light", sample, true, .aqua),
+            ("popover-expanded-foreign", foreign, true, .darkAqua),
             ("popover-empty", AppModel(), false, .darkAqua),
         ]
         for (name, model, expanded, appearance) in shots {
