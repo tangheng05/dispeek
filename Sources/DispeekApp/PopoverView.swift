@@ -52,6 +52,7 @@ private struct DisplaySection: View {
     @State private var dragging = false
     // The knob's stop while the user moves it; nil shows the display's real mode.
     @State private var preview: Double?
+    @State private var pendingSwitch: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(state: DisplayState, model: AppModel, expanded: Bool) {
@@ -96,6 +97,7 @@ private struct DisplaySection: View {
                 }
             }
         }
+        .onDisappear { pendingSwitch?.cancel() }
     }
 
     @ViewBuilder
@@ -122,8 +124,12 @@ private struct DisplaySection: View {
                 HStack(spacing: 8) {
                     Symbol("arrow.up.left.and.arrow.down.right")
                     Slider(value: knobPosition(current: index, stops: stops), in: 0...Double(stops.count - 1), step: 1) { editing in
-                        dragging = editing
-                        if !editing { commit(stops) }
+                        if editing {
+                            dragging = true
+                            pendingSwitch?.cancel()
+                        } else {
+                            switchSoon(stops, after: .zero)
+                        }
                     }
                     .tint(.primary)
                     .accessibilityLabel("Resolution")
@@ -139,15 +145,22 @@ private struct DisplaySection: View {
             get: { preview ?? Double(index) },
             set: { value in
                 preview = value
-                // Arrow keys and VoiceOver move the knob without a drag: those apply right away.
-                if !dragging { commit(stops) }
+                // Arrow keys and VoiceOver switch once the steps pause, so holding a key switches once.
+                if !dragging { switchSoon(stops, after: Self.stepPause) }
             })
     }
 
-    // Deferred a turn, so a value that arrives just before or after the drag callbacks still counts as part of the drag.
-    private func commit(_ stops: [SizeOption]) {
-        Task {
-            guard !dragging, let preview else { return }
+    // Longer than the usual key-repeat delay.
+    private static let stepPause: Duration = .milliseconds(500)
+
+    // Runs a turn later at the soonest, so a value that arrives right after the release still counts as part of the drag.
+    private func switchSoon(_ stops: [SizeOption], after delay: Duration) {
+        pendingSwitch?.cancel()
+        pendingSwitch = Task {
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled else { return }
+            dragging = false
+            guard let preview else { return }
             self.preview = nil
             let index = Int(preview.rounded())
             guard stops.indices.contains(index), !stops[index].isCurrent else { return }
@@ -301,7 +314,7 @@ private struct SwitchRow: View {
                 Text(title)
                     .layoutPriority(1)
                 Spacer(minLength: 8)
-                Toggle(title, isOn: Binding(get: { isOn }, set: change))
+                Toggle(title, isOn: Binding(get: { isOn }, set: { change($0) }))
                     .toggleStyle(.switch)
                     .controlSize(.mini)
                     .labelsHidden()
