@@ -27,6 +27,15 @@ hardware brightness, and nothing else.
 
 macOS 26 or later on Apple Silicon.
 
+## Build
+
+```sh
+swift build     # debug build
+swift test      # run the tests
+make app        # release build into build/Dispeek.app
+make install    # make app, then copy to /Applications and open
+```
+
 ## License
 
 MIT
