@@ -6,10 +6,6 @@ struct DDCChannel: DDCTransport {
     // Only DDCController's queue talks to it.
     private nonisolated(unsafe) let service: CFTypeRef
 
-    static func channels(for displays: [ExternalDisplay]) -> [CGDirectDisplayID: DDCChannel] {
-        channels(for: displays.map(\.id))
-    }
-
     static func channels(for ids: [CGDirectDisplayID]) -> [CGDirectDisplayID: DDCChannel] {
         let displays = ids.filter { CGDisplayIsBuiltin($0) == 0 }.compactMap(PrivateDisplay.info)
         guard !displays.isEmpty else { return [:] }

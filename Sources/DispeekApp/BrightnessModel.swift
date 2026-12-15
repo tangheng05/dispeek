@@ -47,6 +47,7 @@ final class BrightnessModel {
     @ObservationIgnored private let dimmer = GammaDimmer()
     @ObservationIgnored private var monitors: [CGDirectDisplayID: MonitorControls] = [:]
     @ObservationIgnored private var settling: Task<Void, Never>?
+    @ObservationIgnored private var rereading: Task<Void, Never>?
     @ObservationIgnored private var builtInWrites: Task<Void, Never>?
 
     init(ddc: DDCController, store: SettingsStore) {
@@ -81,6 +82,17 @@ final class BrightnessModel {
     // Some monitors take longer to wake up than the first read waits.
     func retryReads() {
         for (id, controls) in monitors where controls.answered[.brightness] == false { read(id) }
+    }
+
+    // At most one read every 200 ms, and always one after the last change.
+    func changedElsewhere() {
+        guard rereading == nil else { return }
+        rereading = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard let self else { return }
+            rereading = nil
+            monitors.keys.forEach { self.read($0) }
+        }
     }
 
     func popoverOpened() {

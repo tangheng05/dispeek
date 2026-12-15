@@ -50,8 +50,9 @@ public enum DDCPacket {
         return Swift.min(max, Swift.max(0, target))
     }
 
-    // Monitors may round by one unit, but a change has to show.
-    public static func took(target: Int, old: Int, actual: Int) -> Bool {
-        abs(actual - target) <= 1 && (target == old || actual != old)
+    // Monitors may round by one unit, but a change has to show, unless the monitor is already at its floor.
+    public static func took(target: Int, old: Int, actual: Int, floor: Int = 0) -> Bool {
+        if max(target, actual) <= floor { return true }
+        return abs(actual - target) <= 1 && (target == old || actual != old)
     }
 }

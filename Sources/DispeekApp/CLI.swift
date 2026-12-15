@@ -22,9 +22,9 @@ enum CLI {
             print(CLICommand.usage)
             exit(0)
         case .brightness(let change, let query):
-            control(.brightness, "brightness", change, query)
+            control(.brightness, "brightness", change, query, store)
         case .contrast(let change, let query):
-            control(.contrast, "contrast", change, query)
+            control(.contrast, "contrast", change, query, store)
         case .hidpi(let action, let sizes, let query):
             let display = pick(query, DisplaySystem.externalDisplays())
             let note = "Unplug and replug it (or restart) to apply."
@@ -133,10 +133,12 @@ enum CLI {
         })
     }
 
-    private static func control(_ vcp: VCP, _ name: String, _ change: ValueChange?, _ query: String?) -> Never {
+    private static func control(_ vcp: VCP, _ name: String, _ change: ValueChange?, _ query: String?,
+                                _ store: SettingsStore) -> Never {
         let displays = DisplaySystem.externalDisplays()
         let display = pick(query, displays)
-        let ddc = DDCController(transport: { DDCChannel.channels(for: displays)[$0] }, safeMode: false)
+        let ids = displays.map(\.id)
+        let ddc = DDCController(transport: { DDCChannel.channels(for: ids)[$0] }, safeMode: false)
 
         func read() -> (raw: Int, max: Int) {
             var reply: DDCReply?
@@ -157,16 +159,19 @@ enum CLI {
             case .down(let step): DDCPacket.step(raw: now.raw, by: -step, max: now.max)
             }
             let old = now.raw
+            let floor = vcp == .brightness ? store.settings[display.key].backlightFloor ?? 0 : 0
             ddc.set(vcp, raw: target, on: display.id)
             now = read()
             // Some monitors fade to the new value.
-            for _ in 0..<3 where !DDCPacket.took(target: target, old: old, actual: now.raw) {
+            for _ in 0..<3 where !DDCPacket.took(target: target, old: old, actual: now.raw, floor: floor) {
                 usleep(200_000)
                 now = read()
             }
-            guard DDCPacket.took(target: target, old: old, actual: now.raw) else {
+            guard DDCPacket.took(target: target, old: old, actual: now.raw, floor: floor) else {
                 fail("\(display.name) didn't take the change. \(name.capitalized) is \(DDCPacket.percent(now.raw, max: now.max)) %.", .unsupported)
             }
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name(Dispeek.controlsChanged), object: nil, userInfo: nil, deliverImmediately: true)
         }
         print("\(name.capitalized): \(DDCPacket.percent(now.raw, max: now.max)) %")
         exit(0)

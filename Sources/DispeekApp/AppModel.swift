@@ -63,6 +63,9 @@ final class AppModel {
         let monitor = DisplayMonitor { [weak self] event in self?.handle(event) }
         monitor.start()
         self.monitor = monitor
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name(Dispeek.controlsChanged), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.brightness.changedElsewhere() }
+        }
     }
 
     func refresh() {

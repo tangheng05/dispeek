@@ -96,6 +96,17 @@ import Testing
         #expect(DDCPacket.took(target: 5, old: 5, actual: 5))
     }
 
+    @Test func tookAtFloor() {
+        #expect(!DDCPacket.took(target: 0, old: 50, actual: 5))
+        #expect(DDCPacket.took(target: 0, old: 50, actual: 5, floor: 5))
+        #expect(DDCPacket.took(target: 0, old: 50, actual: 3, floor: 5))
+        #expect(DDCPacket.took(target: 0, old: 5, actual: 5, floor: 5))
+        #expect(DDCPacket.took(target: 3, old: 50, actual: 5, floor: 5))
+        #expect(!DDCPacket.took(target: 0, old: 50, actual: 6, floor: 5))
+        #expect(!DDCPacket.took(target: 0, old: 50, actual: 50, floor: 5))
+        #expect(!DDCPacket.took(target: 20, old: 50, actual: 5, floor: 5))
+    }
+
     @Test func combinedSplit() {
         #expect(CombinedBrightness(slider: 100) == CombinedBrightness(backlight: 1, dim: 1))
         #expect(CombinedBrightness(slider: 25) == CombinedBrightness(backlight: 0, dim: 1))
