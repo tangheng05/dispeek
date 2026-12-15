@@ -97,7 +97,7 @@ private struct MonitorSliders: View {
                 } dragging: {
                     model.setDragging($0, .brightness, on: id)
                 }
-            } else {
+            } else if controls.brightnessUnsupported {
                 Note("This monitor doesn't support brightness over this connection.")
             }
             if let contrast = controls.contrast {

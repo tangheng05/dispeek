@@ -15,6 +15,7 @@ final class MonitorControls {
     // Slider positions, 0…100. Nil until the monitor answers, and then nothing is written either.
     fileprivate(set) var brightness: Double?
     fileprivate(set) var contrast: Int?
+    fileprivate(set) var brightnessUnsupported = false
 
     @ObservationIgnored fileprivate let key: DisplayKey
     // The monitor's own value, as last read or sent; brightness at its floor is stored as 0.
@@ -79,7 +80,7 @@ final class BrightnessModel {
 
     // Some monitors take longer to wake up than the first read waits.
     func retryReads() {
-        for (id, controls) in monitors where controls.ddc == .noReply { read(id) }
+        for (id, controls) in monitors where controls.answered[.brightness] == false { read(id) }
     }
 
     func popoverOpened() {
@@ -131,6 +132,7 @@ final class BrightnessModel {
         case .contrast:
             if !unchanged { controls.contrast = level.map { DDCPacket.percent($0.raw, max: $0.max) } }
         case .brightness:
+            controls.brightnessUnsupported = reply == .unsupported
             controls.canDim = level?.raw == 0
             // Raised on the monitor itself, so the dimming has to go.
             if let level, level.raw > 0 { saveDim(nil, controls.key) }

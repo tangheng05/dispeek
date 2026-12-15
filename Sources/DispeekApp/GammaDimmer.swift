@@ -43,9 +43,9 @@ final class GammaDimmer {
     func apply(_ factors: [CGDirectDisplayID: Double], settled: Bool) {
         let stuck = factors.filter { id, factor in
             recapture(id)
-            return !apply(factor, to: id) && (factor >= 1 || CGDisplayIsInMirrorSet(id) != 0)
+            return !apply(factor, to: id) && (factor >= 1 || CGDisplayIsInMirrorSet(id) == 1)
         }
-        guard stuck.contains(where: { id, _ in settled || CGDisplayIsInMirrorSet(id) != 0 }) else { return }
+        guard stuck.contains(where: { id, _ in settled || CGDisplayIsInMirrorSet(id) == 1 }) else { return }
         restoreAll()
         for (id, factor) in factors where stuck[id] == nil { _ = apply(factor, to: id) }
     }
@@ -67,8 +67,8 @@ final class GammaDimmer {
         return current
     }
 
-    // While a display starts up its table can be all zeros.
+    // A display's own table peaks at or near 1. While it starts up or fades, the table can be darker.
     private static func plausibleTable(of id: CGDirectDisplayID) -> GammaTable? {
-        DisplaySystem.gammaTable(of: id).flatMap { $0.peak >= 0.5 ? $0 : nil }
+        DisplaySystem.gammaTable(of: id).flatMap { $0.peak >= 0.9 ? $0 : nil }
     }
 }

@@ -1,17 +1,6 @@
 import AppKit
 import CoreGraphics
-
-enum DisplayEvent: Equatable {
-    case connected(CGDirectDisplayID)
-    case disconnected(CGDirectDisplayID)
-    case modeChanged(CGDirectDisplayID)
-    case mirroringChanged
-    case willSleep
-    case woke
-    // Monitors don't answer DDC while the screens sleep.
-    case screensSlept
-    case screensWoke
-}
+import DispeekCore
 
 @MainActor
 final class DisplayMonitor {
@@ -57,26 +46,17 @@ final class DisplayMonitor {
         sleepObservers = []
     }
 
-    fileprivate static func deliver(token: UInt, display: CGDirectDisplayID, flags: CGDisplayChangeSummaryFlags) {
+    fileprivate static func deliver(_ event: DisplayEvent, token: UInt) {
         guard active == token, let pointer = UnsafeRawPointer(bitPattern: token) else { return }
-        let monitor = Unmanaged<DisplayMonitor>.fromOpaque(pointer).takeUnretainedValue()
-        if flags.contains(.removeFlag) || flags.contains(.disabledFlag) {
-            monitor.onEvent(.disconnected(display))
-        } else if flags.contains(.addFlag) || flags.contains(.enabledFlag) {
-            monitor.onEvent(.connected(display))
-        } else if flags.contains(.setModeFlag) {
-            monitor.onEvent(.modeChanged(display))
-        } else if flags.contains(.mirrorFlag) || flags.contains(.unMirrorFlag) {
-            monitor.onEvent(.mirroringChanged)
-        }
+        Unmanaged<DisplayMonitor>.fromOpaque(pointer).takeUnretainedValue().onEvent(event)
     }
 }
 
 private func displayCallback(display: CGDirectDisplayID, flags: CGDisplayChangeSummaryFlags,
                              userInfo: UnsafeMutableRawPointer?) {
-    guard !flags.contains(.beginConfigurationFlag), CGDisplayIsBuiltin(display) != 1, let userInfo else { return }
+    guard let userInfo, let event = DisplayEvent(flags, on: display, isBuiltIn: CGDisplayIsBuiltin(display) == 1) else { return }
     let token = UInt(bitPattern: userInfo)
     Task { @MainActor in
-        DisplayMonitor.deliver(token: token, display: display, flags: flags)
+        DisplayMonitor.deliver(event, token: token)
     }
 }
