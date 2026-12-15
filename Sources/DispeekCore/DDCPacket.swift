@@ -49,4 +49,9 @@ public enum DDCPacket {
         if target == start { target += percent.signum() }
         return Swift.min(max, Swift.max(0, target))
     }
+
+    // Monitors may round by one unit, but a change has to show.
+    public static func took(target: Int, old: Int, actual: Int) -> Bool {
+        abs(actual - target) <= 1 && (target == old || actual != old)
+    }
 }

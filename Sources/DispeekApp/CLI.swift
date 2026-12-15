@@ -156,9 +156,15 @@ enum CLI {
             case .up(let step): DDCPacket.step(raw: now.raw, by: step, max: now.max)
             case .down(let step): DDCPacket.step(raw: now.raw, by: -step, max: now.max)
             }
+            let old = now.raw
             ddc.set(vcp, raw: target, on: display.id)
             now = read()
-            if abs(now.raw - target) > 1 {
+            // Some monitors fade to the new value.
+            for _ in 0..<3 where !DDCPacket.took(target: target, old: old, actual: now.raw) {
+                usleep(200_000)
+                now = read()
+            }
+            guard DDCPacket.took(target: target, old: old, actual: now.raw) else {
                 fail("\(display.name) didn't take the change. \(name.capitalized) is \(DDCPacket.percent(now.raw, max: now.max)) %.", .unsupported)
             }
         }
