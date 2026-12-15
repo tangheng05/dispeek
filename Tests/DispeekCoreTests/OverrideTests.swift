@@ -14,6 +14,10 @@ import Testing
         #expect(OverrideFile(data: file.encoded()) == file)
     }
 
+    @Test func duplicateSizesCollapse() {
+        #expect(OverrideFile(vendor: 1, product: 2, sizes: [LogicalSize(1920, 1080), LogicalSize(1920, 1080)]).entries.count == 2)
+    }
+
     @Test func decodesBetterDisplayFile() throws {
         let file = try #require(OverrideFile(data: Fixture.betterDisplayOverride()))
         #expect(file.vendor == 0x5a63 && file.product == 0x3041)
@@ -58,5 +62,8 @@ import Testing
         #expect(OverrideCommand.install(from: "/tmp/it's", to: "/x/y") == nil)
         #expect(OverrideCommand.install(from: "/tmp/a\nb", to: "/x/y") == nil)
         #expect(OverrideCommand.remove("relative/path") == nil)
+        #expect(OverrideCommand.install(from: "/x/a'\u{301}", to: "/x/y") == nil)
+        #expect(OverrideCommand.remove("/x/a\r\nb") == nil)
+        #expect(OverrideCommand.remove("/y") == nil)
     }
 }

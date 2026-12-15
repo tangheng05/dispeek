@@ -16,7 +16,8 @@ public enum OverrideCommand {
     }
 
     private static func safe(_ path: String) -> Bool {
-        path.hasPrefix("/") && !path.contains { "'\"\\\n\r\0".contains($0) }
+        let bad: Set<Unicode.Scalar> = ["'", "\"", "\\", "\n", "\r", "\0"]
+        return path.hasPrefix("/") && !directory(path).isEmpty && !path.unicodeScalars.contains { bad.contains($0) }
     }
 
     private static func quoted(_ path: String) -> String { "'\(path)'" }

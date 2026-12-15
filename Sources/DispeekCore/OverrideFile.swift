@@ -20,7 +20,8 @@ public struct OverrideFile: Equatable, Sendable {
     public init(vendor: UInt32, product: UInt32, sizes: [LogicalSize]) {
         self.vendor = vendor
         self.product = product
-        entries = sizes.flatMap { size in
+        var seen = Set<LogicalSize>()
+        entries = sizes.filter { seen.insert($0).inserted }.flatMap { size in
             [ScaleEntry(width: size.width * 2, height: size.height * 2, hidpi: false),
              ScaleEntry(width: size.width * 2, height: size.height * 2, hidpi: true)]
         }
