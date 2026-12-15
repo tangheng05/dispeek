@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-// `DispeekApp --snapshots <dir>` renders the popover with sample data, without touching the real display or settings.
+// `DispeekApp --snapshots <dir>` renders the popover and the keep-or-revert panel with sample data, without touching the real display or settings.
 @MainActor
 enum Snapshots {
     static func render(to directory: URL) {
@@ -23,6 +23,15 @@ enum Snapshots {
                 .environment(\.controlActiveState, .key)
                 .background(Color(nsColor: .windowBackgroundColor))
             write(view(popover, appearance: appearance), to: directory.appending(path: "\(name).png"))
+        }
+        let question = AppModel()
+        question.loadSample(countdown: 12)
+        if let dark = NSAppearance(named: .darkAqua) {
+            // The real panel is glass too.
+            let panel = KeepOrRevertView(model: question)
+                .environment(\.controlActiveState, .key)
+                .background(Color(nsColor: .windowBackgroundColor))
+            write(view(panel, appearance: dark), to: directory.appending(path: "keep-or-revert.png"))
         }
     }
 

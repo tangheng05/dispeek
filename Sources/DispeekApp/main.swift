@@ -9,6 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start()
         statusItem = StatusItemController(model: model)
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.revertPending()
+    }
 }
 
 if CLI.isInvoked(CommandLine.arguments) {

@@ -1,5 +1,6 @@
 import CoreGraphics
 import DispeekCore
+import Foundation
 import Observation
 
 struct DisplayState: Identifiable {
@@ -15,15 +16,22 @@ struct DisplayState: Identifiable {
 final class AppModel {
     private(set) var displays: [DisplayState] = []
     private(set) var countdown: (display: CGDirectDisplayID, countdown: RevertCountdown)? = nil
+    private(set) var secondsLeft = 0
 
     @ObservationIgnored private let store = SettingsStore()
     @ObservationIgnored private var monitor: DisplayMonitor?
     // Kept apart from `displays`, so a refresh doesn't drop them.
     @ObservationIgnored private var notices: [DisplayKey: String] = [:]
+    @ObservationIgnored private var policies: [DisplayKey: RestorePolicy] = [:]
+    // The target of dispeek's own last switch, so its callbacks aren't taken for a change made elsewhere.
+    @ObservationIgnored private var expected: [DisplayKey: ModeChoice] = [:]
+    @ObservationIgnored private var restoreChecks: [CGDirectDisplayID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var countdownTick: Task<Void, Never>?
+    @ObservationIgnored private lazy var panel = KeepOrRevertPanel(model: self)
 
     func start() {
         refresh()
-        let monitor = DisplayMonitor { [weak self] _ in self?.refresh() }
+        let monitor = DisplayMonitor { [weak self] event in self?.handle(event) }
         monitor.start()
         self.monitor = monitor
     }
@@ -40,19 +48,21 @@ final class AppModel {
 
     func select(_ option: SizeOption, on id: CGDirectDisplayID) {
         guard let state = state(of: id) else { return }
-        switchMode(of: state, to: state.catalog.resolve(size: option.size, hidpi: option.hidpi, rate: nil))
+        pick(try? state.catalog.resolve(size: option.size, hidpi: option.hidpi, rate: nil).get(), on: state)
     }
 
     func select(rate: RefreshRate, on id: CGDirectDisplayID) {
         guard let state = state(of: id), let current = state.catalog.current else { return }
-        switchMode(of: state, to: state.catalog.resolve(size: current.size, hidpi: current.isHiDPI, rate: rate))
+        pick(try? state.catalog.resolve(size: current.size, hidpi: current.isHiDPI, rate: rate).get(), on: state)
     }
 
     func setKeepMode(_ on: Bool, on id: CGDirectDisplayID) {
         guard let state = state(of: id) else { return }
+        // A refresh rate the user hasn't kept yet isn't "this mode".
+        let confirmed = pending(on: id)?.previous ?? state.catalog.current?.choice
         store.update(state.display.key) { settings in
             settings.keepMode = on
-            if on, let current = state.catalog.current { settings.savedMode = current.choice }
+            if on, let confirmed { settings.savedMode = confirmed }
         }
         refresh()
     }
@@ -63,28 +73,174 @@ final class AppModel {
         refresh()
     }
 
-    // Every switch the user asks for goes through here.
-    private func switchMode(of state: DisplayState, to resolved: Result<DisplayModeInfo, ResolveError>) {
-        let key = state.display.key
-        switch resolved {
-        case .success(let target):
-            guard target.choice != state.catalog.current?.choice else { return }
-            do {
-                try DisplaySystem.apply(target, to: state.id)
-                // Like the CLI: only a mode the display really took gets saved.
-                if DisplaySystem.catalog(for: state.id).current?.choice == target.choice {
-                    store.update(key) { $0.savedMode = target.choice }
-                    notices[key] = nil
-                } else {
-                    notices[key] = "\(state.display.name) didn't switch to that mode."
-                }
-            } catch {
-                notices[key] = error.message(for: state.display)
-            }
-        case .failure:
-            notices[key] = DisplayError.modeNotFound.message(for: state.display)
+    // MARK: Keep or revert
+
+    func keepPending() {
+        guard let open = countdown else { return }
+        endCountdown()
+        if let key = state(of: open.display)?.display.key,
+           DisplaySystem.catalog(for: open.display).current?.choice == open.countdown.proposed {
+            store.update(key) { $0.savedMode = open.countdown.proposed }
         }
         refresh()
+    }
+
+    func revertPending() {
+        guard let open = countdown else { return }
+        endCountdown()
+        guard let state = state(of: open.display) else { return }
+        switchMode(of: state, to: state.catalog.mode(for: open.countdown.previous), save: true)
+    }
+
+    // A new refresh rate only counts once the user keeps it; until then the last confirmed mode stays saved.
+    private func pick(_ target: DisplayModeInfo?, on state: DisplayState) {
+        guard let target, let current = state.catalog.current?.choice else {
+            switchMode(of: state, to: target, save: true)
+            return
+        }
+        guard target.choice != current else { return }
+        let open = pending(on: state.id)
+        let confirmed = open?.previous ?? current
+        if target.choice == confirmed || (open == nil && !RevertCountdown.isNeeded(from: confirmed, to: target.choice)) {
+            if switchMode(of: state, to: target, save: true), open != nil { endCountdown() }
+            return
+        }
+        // One question at a time.
+        if countdown != nil, open == nil { revertPending() }
+        if switchMode(of: state, to: target, save: false) {
+            startCountdown(previous: confirmed, proposed: target.choice, on: state.id)
+        }
+    }
+
+    private func startCountdown(previous: ModeChoice, proposed: ModeChoice, on id: CGDirectDisplayID) {
+        let started = RevertCountdown(previous: previous, proposed: proposed, startedAt: .now)
+        countdown = (id, started)
+        secondsLeft = started.secondsLeft(at: .now)
+        countdownTick?.cancel()
+        countdownTick = Task { [weak self] in
+            while let deadline = self?.countdown?.countdown.deadline, !Task.isCancelled {
+                // Wakes right after each whole second, so the number shown and the revert don't drift.
+                let untilNext = deadline.timeIntervalSinceNow.truncatingRemainder(dividingBy: 1)
+                try? await Task.sleep(for: .seconds(untilNext > 0.01 ? untilNext : 1))
+                guard let self, !Task.isCancelled, let countdown = self.countdown?.countdown else { return }
+                if countdown.isExpired(at: .now) {
+                    self.revertPending()
+                } else {
+                    self.secondsLeft = countdown.secondsLeft(at: .now)
+                }
+            }
+        }
+        panel.show(on: id)
+    }
+
+    private func endCountdown() {
+        countdownTick?.cancel()
+        countdownTick = nil
+        countdown = nil
+        panel.close()
+    }
+
+    private func pending(on id: CGDirectDisplayID) -> RevertCountdown? {
+        countdown?.display == id ? countdown?.countdown : nil
+    }
+
+    // MARK: Restore
+
+    private func handle(_ event: DisplayEvent) {
+        switch event {
+        case .connected(let id):
+            if countdown?.display == id { revertPending() }
+            if let display = DisplaySystem.externalDisplays().first(where: { $0.id == id }) { restoreSoon(display) }
+        case .woke:
+            if countdown != nil { revertPending() }
+            for display in DisplaySystem.externalDisplays() { restoreSoon(display) }
+        case .disconnected(let id):
+            if countdown?.display == id { endCountdown() }
+            restoreChecks.removeValue(forKey: id)?.cancel()
+        case .modeChanged(let id):
+            modeChanged(on: id)
+        }
+        refresh()
+    }
+
+    // Events come in bursts: one check per display, and each new event restarts its wait.
+    private func restoreSoon(_ display: ExternalDisplay) {
+        policies[display.key, default: RestorePolicy()].connectedOrWoke(at: .now)
+        restoreChecks[display.id]?.cancel()
+        restoreChecks[display.id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.restore(display)
+        }
+    }
+
+    private func restore(_ display: ExternalDisplay) {
+        restoreChecks[display.id] = nil
+        refresh()
+        // Gone again after a slow wake: its own connect event follows. An open question decides for itself.
+        guard let state = state(of: display.id), state.display.key == display.key, pending(on: display.id) == nil else { return }
+        let key = display.key
+        switch policies[key, default: RestorePolicy()].afterSettle(saved: state.settings.savedMode, keepMode: state.settings.keepMode,
+                                                                    catalog: state.catalog, at: .now) {
+        case .none, .adopt:
+            notices[key] = nil
+        case .switchTo(let mode):
+            switchMode(of: state, to: mode, save: false)
+        case .unavailable(let choice):
+            notices[key] = "\(Format.choice(choice)) isn't available right now. If HiDPI isn't set up for this monitor yet, set it up and replug."
+        case .paused:
+            notices[key] = "Stopped restoring: something else keeps changing this display."
+        }
+        refresh()
+    }
+
+    // A mode changed elsewhere becomes the saved one.
+    private func modeChanged(on id: CGDirectDisplayID) {
+        guard let key = state(of: id)?.display.key, let current = DisplaySystem.catalog(for: id).current?.choice else { return }
+        let ours = expected[key]
+        if current != ours {
+            // One switch can report more than once, so it's forgotten only once another mode shows up.
+            expected[key] = nil
+            // Changed elsewhere while the question is open: drop it rather than revert over that choice.
+            if let open = pending(on: id), current != open.proposed { endCountdown() }
+        }
+        guard pending(on: id) == nil else { return }
+        let settings = store.settings[key]
+        if case .adopt(let choice) = policies[key, default: RestorePolicy()].modeChanged(
+            saved: settings.savedMode, keepMode: settings.keepMode, current: current, expected: ours, at: .now) {
+            store.update(key) { $0.savedMode = choice }
+        }
+    }
+
+    // MARK: Switching
+
+    // Every switch dispeek makes goes through here. Returns whether the display now runs the target.
+    @discardableResult
+    private func switchMode(of state: DisplayState, to target: DisplayModeInfo?, save: Bool) -> Bool {
+        let key = state.display.key
+        guard let target else {
+            notices[key] = DisplayError.modeNotFound.message(for: state.display)
+            refresh()
+            return false
+        }
+        guard target.choice != state.catalog.current?.choice else { return true }
+        defer { refresh() }
+        // Set first: the display's callback can arrive during the switch.
+        expected[key] = target.choice
+        do {
+            try DisplaySystem.apply(target, to: state.id)
+        } catch {
+            notices[key] = error.message(for: state.display)
+            return false
+        }
+        // Like the CLI: only a mode the display really took counts.
+        guard DisplaySystem.catalog(for: state.id).current?.choice == target.choice else {
+            notices[key] = "\(state.display.name) didn't switch to that mode."
+            return false
+        }
+        if save { store.update(key) { $0.savedMode = target.choice } }
+        notices[key] = nil
+        return true
     }
 
     private func state(of id: CGDirectDisplayID) -> DisplayState? {
@@ -92,7 +248,7 @@ final class AppModel {
     }
 
     #if DEBUG
-    func loadSample() {
+    func loadSample(countdown seconds: Int? = nil) {
         var modes: [DisplayModeInfo] = []
         func add(_ width: Int, _ height: Int, hidpi: Bool, native: Bool = false) {
             for hz in [144.0, 120, 100, 60] {
@@ -112,6 +268,11 @@ final class AppModel {
         let display = ExternalDisplay(id: 9_999, key: DisplayKey(vendor: 0x5a63, model: 0x3041, serial: 0x1010101),
                                       name: "VX2756-2K-PRO")
         displays = [DisplayState(display: display, catalog: catalog, settings: settings, notice: nil)]
+        if let seconds, let current = catalog.current {
+            let proposed = ModeChoice(size: current.size, hidpi: current.isHiDPI, rate: RefreshRate(hz: 120))
+            countdown = (display.id, RevertCountdown(previous: current.choice, proposed: proposed, startedAt: .now))
+            secondsLeft = seconds
+        }
     }
     #endif
 }

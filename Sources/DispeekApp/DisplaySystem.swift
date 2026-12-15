@@ -89,8 +89,11 @@ enum DisplaySystem {
                         usableForDesktopGUI: mode.isUsableForDesktopGUI())
     }
 
+    static func screen(for id: CGDirectDisplayID) -> NSScreen? {
+        NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }
+    }
+
     private static func name(of id: CGDirectDisplayID) -> String {
-        let screen = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }
-        return screen?.localizedName ?? "Display \(id)"
+        screen(for: id)?.localizedName ?? "Display \(id)"
     }
 }
