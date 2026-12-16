@@ -62,6 +62,18 @@ enum Snapshots {
                 write(view(content.view, appearance: appearance), to: directory.appending(path: "\(name)\(suffix).png"))
             }
         }
+        // For the README: no notices or errors.
+        let readme = model()
+        readme.loadSample(presets: Array(list.prefix(2)) + [list[3]])
+        for (suffix, appearance) in [("", NSAppearance.Name.darkAqua), ("-light", .aqua)] {
+            guard let appearance = NSAppearance(named: appearance) else { continue }
+            let popover = PopoverView(model: readme, visible: true, initiallyExpanded: false)
+                .environment(\.controlActiveState, .key)
+                .background(Color(nsColor: .windowBackgroundColor))
+            write(view(popover, appearance: appearance), to: directory.appending(path: "readme-popover\(suffix).png"))
+            let content = SettingsPane.displays.controller(model: readme, recorder: ShortcutRecorder(model: readme), maxHeight: 2000)
+            write(view(content.view, appearance: appearance), to: directory.appending(path: "readme-settings\(suffix).png"))
+        }
         let question = model()
         question.loadSample(countdown: 12)
         if let dark = NSAppearance(named: .darkAqua) {
