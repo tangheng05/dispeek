@@ -24,6 +24,16 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         self.shortcut = shortcut
     }
 
+    // Leaves the rate open: a fixed one would ask to keep it each time.
+    public init(name: String, mode: DisplayModeInfo?, brightness: Double?, contrast: Int?) {
+        self.init(name: name, size: mode?.size, hidpi: mode?.isHiDPI, brightness: brightness.map { Int($0.rounded()) }, contrast: contrast)
+    }
+
+    public mutating func rename(to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { self.name = name }
+    }
+
     // Not saved until the user changes something, so the IDs are fixed.
     public static func defaults(native: LogicalSize) -> [Preset] {
         [("Big text", 0.75), ("More space", 0.8)].enumerated().map { index, preset in
@@ -75,5 +85,30 @@ extension DisplaySettings {
     // The user's own, or the defaults this monitor has sizes for.
     public func shownPresets(in catalog: ModeCatalog) -> [Preset] {
         presets ?? catalog.native.map(Preset.defaults)?.filter { (try? $0.resolve(in: catalog).get()) != nil } ?? []
+    }
+
+    // Changing a default makes the list the user's own.
+    public mutating func editPresets(in catalog: ModeCatalog, _ change: (inout [Preset]) -> Void) {
+        let old = shownPresets(in: catalog)
+        var new = old
+        change(&new)
+        if new != old { presets = new }
+    }
+}
+
+extension [Preset] {
+    public mutating func update(_ id: UUID, _ change: (inout Preset) -> Void) {
+        if let index = firstIndex(where: { $0.id == id }) { change(&self[index]) }
+    }
+
+    public mutating func move(_ id: UUID, by offset: Int) {
+        guard let index = firstIndex(where: { $0.id == id }), indices.contains(index + offset) else { return }
+        insert(remove(at: index), at: index + offset)
+    }
+
+    public var freeName: String {
+        let taken = Set(map { $0.name.lowercased() })
+        let names = ["New preset"] + (2...count + 2).map { "New preset \($0)" }
+        return names.first { !taken.contains($0.lowercased()) } ?? names[0]
     }
 }

@@ -27,6 +27,8 @@ final class AppModel {
     private(set) var betterDisplayRunning = false
     private(set) var launchAtLogin = false
     private(set) var loginNotice: String?
+    private(set) var overrideRunning = false
+    private(set) var shortcutProblems: [ShortcutOwner: String] = [:]
 
     @ObservationIgnored let ddc: DDCController
     @ObservationIgnored let brightness: BrightnessModel
@@ -50,7 +52,13 @@ final class AppModel {
     @ObservationIgnored private var expected: [DisplayKey: ModeChoice] = [:]
     @ObservationIgnored private var restoreChecks: [CGDirectDisplayID: Task<Void, Never>] = [:]
     @ObservationIgnored private var countdownTick: Task<Void, Never>?
-    @ObservationIgnored private var overrideRunning = false
+    // Off while a new one is recorded, or the current ones couldn't be pressed for it.
+    @ObservationIgnored var shortcutsPaused = false {
+        didSet { updateShortcuts() }
+    }
+    // Presets from shortcuts, waiting for the monitor's current values.
+    @ObservationIgnored var pressed: [CGDirectDisplayID: [Preset]] = [:]
+    @ObservationIgnored private lazy var shortcuts = PresetShortcuts { [weak self] in self?.shortcutPressed($0) }
     @ObservationIgnored private lazy var panel = KeepOrRevertPanel(model: self)
 
     init(safeMode: Bool = false, store: SettingsStore = SettingsStore()) {
@@ -71,8 +79,9 @@ final class AppModel {
         }
     }
 
-    func refresh() {
-        let found = DisplaySystem.externalDisplays()
+    // A display that just went away can still be listed.
+    func refresh(without gone: CGDirectDisplayID? = nil) {
+        let found = DisplaySystem.externalDisplays().filter { $0.id != gone }
         let settings = store.settings
         let keys = Set(found.map(\.key))
         notices = notices.filter { keys.contains($0.key) }
@@ -87,6 +96,7 @@ final class AppModel {
                                 controls: brightness.controls(for: display))
         }
         betterDisplayRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "pro.betterdisplay.BetterDisplay" }
+        updateShortcuts()
     }
 
     func popoverOpened() {
@@ -152,6 +162,52 @@ final class AppModel {
         brightness.restoreGamma()
     }
 
+    // MARK: Preset list and shortcuts
+
+    func editPresets(on id: CGDirectDisplayID, _ change: (inout [Preset]) -> Void) {
+        guard let state = state(of: id) else { return }
+        let key = state.display.key
+        let old = store.settings[key]
+        var new = old
+        new.editPresets(in: state.catalog, change)
+        guard new != old else { return }
+        // It may be about the preset that changed.
+        presetNotices[key] = nil
+        store.update(key) { $0 = new }
+        refresh()
+    }
+
+    // Does nothing if another preset has it.
+    func setShortcut(_ combo: KeyCombo?, for owner: ShortcutOwner) {
+        guard combo.flatMap({ conflict($0, for: owner) }) == nil,
+              let id = displays.first(where: { $0.display.key == owner.display })?.id else { return }
+        editPresets(on: id) { $0.update(owner.preset) { $0.shortcut = combo } }
+    }
+
+    func conflict(_ combo: KeyCombo, for owner: ShortcutOwner) -> String? {
+        shortcutPlan.conflict(combo, for: owner).map { takenMessage(by: $0, for: owner) }
+    }
+
+    private var shortcutPlan: ShortcutPlan { ShortcutPlan(displays.map { ($0.display.key, $0.presets) }) }
+
+    private func updateShortcuts() {
+        guard !shortcutsPaused else {
+            _ = shortcuts.update([:])
+            return
+        }
+        let plan = shortcutPlan
+        var problems = plan.taken.reduce(into: [:]) { $0[$1.key] = takenMessage(by: $1.value, for: $1.key) }
+        for owner in shortcuts.update(plan.active) { problems[owner] = "Another app already uses this shortcut." }
+        if problems != shortcutProblems { shortcutProblems = problems }
+    }
+
+    private func takenMessage(by other: ShortcutOwner, for owner: ShortcutOwner) -> String {
+        let state = displays.first { $0.display.key == other.display }
+        let name = state?.presets.first { $0.id == other.preset }?.name ?? ""
+        let place = other.display == owner.display ? "" : " on \(state?.display.name ?? "another display")"
+        return "\"\(name)\"\(place) already uses this shortcut."
+    }
+
     // MARK: Launch at login
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -165,7 +221,7 @@ final class AppModel {
         refreshLogin(failure: failure)
     }
 
-    private func refreshLogin(failure: String? = nil) {
+    func refreshLogin(failure: String? = nil) {
         let status = LoginItem.status
         launchAtLogin = status == .enabled
         // Turned off in System Settings later, it also says it needs approval, but nobody asked then.
@@ -175,11 +231,11 @@ final class AppModel {
 
     // MARK: HiDPI override
 
-    func installHiDPI(on id: CGDirectDisplayID) {
+    func installHiDPI(_ sizes: [LogicalSize]? = nil, on id: CGDirectDisplayID) {
         guard let state = state(of: id) else { return }
         runOverride(on: state.display) { () throws(OverrideFailure) in
             guard let native = state.catalog.native else { throw .noSizes }
-            return try OverrideInstaller.prepareInstall(ModeCatalog.defaultFavorites(native: native), for: state.display, store: store)
+            return try OverrideInstaller.prepareInstall(sizes ?? ModeCatalog.defaultFavorites(native: native), for: state.display, store: store)
         }
     }
 
@@ -324,12 +380,14 @@ final class AppModel {
         default: break
         }
         displaysChanged(event)
+        var gone: CGDirectDisplayID?
         switch event {
         case .willSleep, .screensSlept, .mirroringChanged:
             break
         case .screensWoke:
             brightness.retryReads()
         case .connected(let id):
+            pressed[id] = nil
             if countdown?.display == id { revertPending() }
             if let display = DisplaySystem.externalDisplays().first(where: { $0.id == id }) {
                 replugs.remove(display.key)
@@ -339,12 +397,14 @@ final class AppModel {
             if countdown != nil { revertPending() }
             for display in DisplaySystem.externalDisplays() { restoreSoon(display) }
         case .disconnected(let id):
+            gone = id
+            pressed[id] = nil
             if countdown?.display == id { endCountdown() }
             restoreChecks.removeValue(forKey: id)?.cancel()
         case .modeChanged(let id):
             modeChanged(on: id)
         }
-        refresh()
+        refresh(without: gone)
     }
 
     private func holdDDC() {
@@ -459,7 +519,7 @@ final class AppModel {
 
     #if DEBUG
     func loadSample(countdown seconds: Int? = nil, foreign: Bool = false, ddc: Bool = true, external: Bool = true,
-                    presets: [Preset]? = nil, notice: String? = nil) {
+                    presets: [Preset]? = nil, problems: [UUID: String] = [:], notice: String? = nil) {
         guard external else { return brightness.loadSample(nil, answers: false) }
         var modes: [DisplayModeInfo] = []
         func add(_ width: Int, _ height: Int, hidpi: Bool, native: Bool = false) {
@@ -485,6 +545,7 @@ final class AppModel {
         displays = [DisplayState(display: display, catalog: catalog, settings: settings, notice: notice,
                                  hidpi: foreign ? .foreign(sizes) : .ours(sizes), hidpiActive: true,
                                  controls: brightness.controls(for: display))]
+        shortcutProblems = problems.reduce(into: [:]) { $0[ShortcutOwner(display: display.key, preset: $1.key)] = $1.value }
         betterDisplayRunning = foreign
         if let seconds, let current = catalog.current {
             let proposed = ModeChoice(size: current.size, hidpi: current.isHiDPI, rate: RefreshRate(hz: 120))

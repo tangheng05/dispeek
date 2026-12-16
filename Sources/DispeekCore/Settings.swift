@@ -13,6 +13,12 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
 
     public init() {}
 
+    // Includes the sizes dispeek added, so they get a stop on the slider.
+    public func shownSizes(native: LogicalSize?, installed: OverrideState) -> [LogicalSize] {
+        let own: [LogicalSize] = if case .ours(let sizes) = installed { sizes } else { [] }
+        return favorites ?? (native.map(ModeCatalog.defaultFavorites) ?? []) + own
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         savedMode = try c.decodeIfPresent(ModeChoice.self, forKey: .savedMode)

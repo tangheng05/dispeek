@@ -92,6 +92,49 @@ import Testing
         #expect(Preset.find("more", in: presets + [Preset(name: "MORE")]) == nil)
     }
 
+    @Test func editingSavesTheDefaultsFirst() throws {
+        let catalog = try Fixture.catalog()
+        var settings = DisplaySettings()
+        settings.editPresets(in: catalog) { _ in }
+        #expect(settings.presets == nil)
+        let ids = settings.shownPresets(in: catalog).map(\.id)
+        settings.editPresets(in: catalog) { $0.update(ids[0]) { $0.rename(to: "  Reading ") } }
+        #expect(settings.presets?.map(\.name) == ["Reading", "More space"])
+        #expect(settings.presets?.map(\.id) == ids)
+        settings.editPresets(in: catalog) { $0.update(ids[0]) { $0.rename(to: " ") } }
+        #expect(settings.presets?[0].name == "Reading")
+        settings.editPresets(in: catalog) { $0.removeAll() }
+        #expect(settings.presets == [])
+        #expect(settings.shownPresets(in: catalog).isEmpty)
+    }
+
+    @Test func reorderPresets() {
+        var presets = ["A", "B", "C"].map { Preset(name: $0) }
+        let first = presets[0].id
+        presets.move(first, by: 1)
+        #expect(presets.map(\.name) == ["B", "A", "C"])
+        presets.move(first, by: 1)
+        presets.move(first, by: 1)
+        #expect(presets.map(\.name) == ["B", "C", "A"])
+        presets.move(presets[0].id, by: -1)
+        presets.move(UUID(), by: 1)
+        presets.update(UUID()) { $0.name = "?" }
+        #expect(presets.map(\.name) == ["B", "C", "A"])
+    }
+
+    @Test func presetFromCurrentState() throws {
+        let catalog = try Fixture.catalog()
+        let current = try #require(catalog.current)
+        let preset = Preset(name: "Now", mode: current, brightness: 61.75, contrast: 70)
+        #expect(preset.size == current.size && preset.hidpi == current.isHiDPI && preset.brightness == 62 && preset.contrast == 70)
+        // A fixed rate would ask to keep it later.
+        #expect(preset.rate == nil)
+        #expect(preset.isActive(in: catalog, brightness: 61.75, contrast: 70))
+        #expect([Preset]().freeName == "New preset")
+        #expect([Preset(name: "new Preset"), Preset(name: "New preset 3")].freeName == "New preset 2")
+        #expect([Preset(name: "New preset"), Preset(name: "New preset 2")].freeName == "New preset 3")
+    }
+
     @Test func summaries() {
         #expect(Preset(name: "A", size: LogicalSize(1920, 1080), hidpi: true).summary() == "1920×1080 HiDPI")
         #expect(Preset(name: "A", size: LogicalSize(2560, 1440), hidpi: false, rate: RefreshRate(hz: 60), brightness: 20, contrast: 60).summary()

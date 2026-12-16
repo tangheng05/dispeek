@@ -7,6 +7,33 @@ private func mode(_ id: Int32, _ w: Int, _ h: Int, hidpi: Bool, hz: Double, nati
 }
 
 @Suite struct ModeCatalogTests {
+    @Test func hidpiSteps() {
+        let steps = ModeCatalog.hidpiSteps(native: LogicalSize(2560, 1440))
+        #expect(steps.map(\.width) == [1280, 1408, 1536, 1600, 1664, 1792, 1920, 2048, 2176, 2304, 2432])
+        #expect(steps.allSatisfy { $0.width * 9 == $0.height * 16 })
+        for native in [LogicalSize(2560, 1440), LogicalSize(1920, 1080), LogicalSize(3440, 1440), LogicalSize(1366, 768), LogicalSize(1440, 2560)] {
+            let steps = ModeCatalog.hidpiSteps(native: native)
+            #expect(Set(ModeCatalog.defaultFavorites(native: native)).isSubset(of: steps))
+            #expect(steps == Set(steps).sorted())
+            #expect(steps.allSatisfy { $0.width * 2 >= native.width && $0 < native })
+        }
+    }
+
+    @Test func installedSizesAreChosenAndShown() {
+        let native = LogicalSize(2560, 1440), defaults = ModeCatalog.defaultFavorites(native: native)
+        let own = [LogicalSize(1700, 956), LogicalSize(1920, 1080)]
+        #expect(OverrideState.none.chosenSizes(native: native) == Set(defaults))
+        // Another app's file can hold a hundred sizes.
+        #expect(OverrideState.foreign(own).chosenSizes(native: native) == Set(defaults))
+        #expect(OverrideState.ours(own).chosenSizes(native: native) == Set(own))
+        var settings = DisplaySettings()
+        #expect(settings.shownSizes(native: native, installed: .foreign(own)) == defaults)
+        #expect(settings.shownSizes(native: native, installed: .ours(own)) == defaults + own)
+        #expect(settings.shownSizes(native: nil, installed: .none).isEmpty)
+        settings.favorites = [native]
+        #expect(settings.shownSizes(native: native, installed: .ours(own)) == [native])
+    }
+
     @Test func fixtureBasics() throws {
         let catalog = try Fixture.catalog()
         #expect(catalog.usable.count == 858)

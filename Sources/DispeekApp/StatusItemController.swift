@@ -8,11 +8,13 @@ final class StatusItemController {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
     private let hosting: NSHostingController<PopoverView>
+    private let settings: SettingsWindow
     private var outsideClickMonitor: Any?
     private var lastClosed = Date.distantPast
 
     init(model: AppModel) {
         self.model = model
+        settings = SettingsWindow(model: model)
         hosting = NSHostingController(rootView: PopoverView(model: model, visible: false))
         hosting.sizingOptions = []
         popover.behavior = .transient
@@ -88,9 +90,17 @@ final class StatusItemController {
     // Set on the hosting view directly, so the next measurement already sees the new content.
     private func setPopoverContent(visible: Bool) {
         guard hosting.rootView.visible != visible else { return }
-        hosting.rootView = PopoverView(model: model, visible: visible) { [weak self] height in
+        hosting.rootView = PopoverView(model: model, visible: visible, openSettings: { [weak self] in
+            // A turn later: closing the popover takes away the row that was just clicked.
+            Task { self?.openSettings() }
+        }, onResize: { [weak self] height in
             self?.resizePopover(height: height)
-        }
+        })
+    }
+
+    private func openSettings() {
+        popover.performClose(nil)
+        settings.show()
     }
 
     private func watchOutsideClicks() {

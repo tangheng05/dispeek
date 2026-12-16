@@ -89,6 +89,11 @@ public struct OverrideRecord: Codable, Equatable, Sendable {
 public enum OverrideState: Equatable, Sendable {
     case none, ours([LogicalSize]), foreign([LogicalSize])
 
+    // The sizes ticked in Settings: dispeek's own, or the defaults it would add.
+    public func chosenSizes(native: LogicalSize) -> Set<LogicalSize> {
+        if case .ours(let sizes) = self { Set(sizes) } else { Set(ModeCatalog.defaultFavorites(native: native)) }
+    }
+
     public static func of(_ data: Data?, recorded: OverrideRecord?) -> OverrideState {
         guard let data else { return .none }
         let sizes = OverrideFile(data: data)?.hidpiSizes ?? []

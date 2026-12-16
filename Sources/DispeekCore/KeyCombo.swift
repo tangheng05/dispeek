@@ -19,8 +19,13 @@ public struct KeyCombo: Codable, Equatable, Sendable {
     // Shift alone would clash with ordinary typing.
     public var isValid: Bool { !key.isEmpty && (command || option || control) }
 
+    // The label depends on the keyboard layout.
+    public func sameKeys(as other: KeyCombo) -> Bool {
+        keyCode == other.keyCode && carbonModifiers == other.carbonModifiers
+    }
+
     public var display: String {
-        (control ? "⌃" : "") + (option ? "⌥" : "") + (shift ? "⇧" : "") + (command ? "⌘" : "") + key.uppercased()
+        (control ? "⌃" : "") + (option ? "⌥" : "") + (shift ? "⇧" : "") + (command ? "⌘" : "") + (key.count == 1 ? key.uppercased() : key)
     }
 
     // Carbon's `cmdKey`, `shiftKey`, `optionKey` and `controlKey`.

@@ -82,7 +82,7 @@ enum CLI {
             let display = pick(query, DisplaySystem.externalDisplays())
             let catalog = DisplaySystem.catalog(for: display.id)
             let settings = store.settings[display.key]
-            let favorites = settings.favorites ?? catalog.native.map(ModeCatalog.defaultFavorites) ?? []
+            let favorites = settings.shownSizes(native: catalog.native, installed: OverrideInstaller.state(of: display, store: store))
             print(display.name)
             for option in catalog.sizeOptions(favorites: favorites, showAll: all || settings.showAllSizes) {
                 let rates = catalog.rates(for: option.size, hidpi: option.hidpi).map { String($0.description.dropLast(3)) }

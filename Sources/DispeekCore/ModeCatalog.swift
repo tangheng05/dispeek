@@ -95,6 +95,12 @@ public struct ModeCatalog: Sendable {
         usable.first { $0.choice == choice }
     }
 
+    // What Settings offers: half of native up to just below it, in the panel's own shape.
+    public static func hidpiSteps(native: LogicalSize) -> [LogicalSize] {
+        let steps = stride(from: 50, to: 100, by: 5).map { native.scaled(by: Double($0) / 100) }
+        return Set(steps + defaultFavorites(native: native)).sorted()
+    }
+
     public static func defaultFavorites(native: LogicalSize) -> [LogicalSize] {
         [0.625, 0.75, 0.8, 0.9].map(native.scaled)
     }

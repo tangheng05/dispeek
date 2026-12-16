@@ -10,6 +10,7 @@ struct PopoverView: View {
     // False while closed, so nothing inside keeps updating in the background.
     let visible: Bool
     var initiallyExpanded = false
+    var openSettings: @MainActor () -> Void = {}
     var onResize: ((CGFloat) -> Void)?
 
     var body: some View {
@@ -25,6 +26,14 @@ struct PopoverView: View {
                 VStack(spacing: 6) {
                     Divider()
                     LoginRow(model: model)
+                    Button { openSettings() } label: {
+                        HStack(spacing: 8) {
+                            Symbol("gearshape")
+                            Text("Settings…")
+                        }
+                    }
+                    .buttonStyle(RowStyle())
+                    .keyboardShortcut(",")
                     Button { NSApp.terminate(nil) } label: {
                         HStack(spacing: 8) {
                             Symbol("power")
@@ -187,10 +196,6 @@ private struct DisplaySection: View {
         _expanded = State(initialValue: expanded)
     }
 
-    private var favorites: [LogicalSize] {
-        state.settings.favorites ?? state.catalog.native.map(ModeCatalog.defaultFavorites) ?? []
-    }
-
     private var rollAnimation: Animation? { reduceMotion ? nil : .snappy(duration: 0.2) }
 
     var body: some View {
@@ -198,7 +203,7 @@ private struct DisplaySection: View {
             HeaderBar(symbol: "display", name: state.display.name)
             VStack(alignment: .leading, spacing: 10) {
                 MonitorSliders(controls: state.controls, model: model, display: state.display)
-                resolution(stops: state.catalog.sizeOptions(favorites: favorites, showAll: false))
+                resolution(stops: state.catalog.sizeOptions(favorites: state.sizes, showAll: false))
                 if let current = state.catalog.current {
                     refreshRate(current)
                 }
@@ -349,7 +354,7 @@ private struct DisplaySection: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SizeList(options: state.catalog.sizeOptions(favorites: favorites, showAll: state.settings.showAllSizes),
+            SizeList(options: state.catalog.sizeOptions(favorites: state.sizes, showAll: state.settings.showAllSizes),
                      showAll: state.settings.showAllSizes) { model.select($0, on: state.id) }
             hidpi
             VStack(spacing: 0) {
@@ -366,19 +371,19 @@ private struct DisplaySection: View {
     }
 
     private var hidpi: some View {
-        let ours = if case .ours = state.hidpi { true } else { false }
+        let ours = state.hidpiIsOurs
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("HiDPI sizes")
                 Spacer(minLength: 12)
-                Text(state.hidpi == .none ? "None" : state.hidpiActive ? "Active" : "Not active yet")
+                Text(state.hidpiStatus)
                     .foregroundStyle(.secondary)
             }
             .frame(minHeight: 24)
             .padding(.horizontal, inset)
             .accessibilityElement(children: .combine)
-            if case .foreign = state.hidpi {
-                Note("Set up by another app. Adding replaces it and keeps a backup.")
+            if let warning = state.hidpiWarning {
+                Note(warning)
                     .padding(.bottom, 4)
             }
             Button {
@@ -390,6 +395,7 @@ private struct DisplaySection: View {
                 }
             }
             .buttonStyle(RowStyle())
+            .disabled(model.overrideRunning)
         }
     }
 }
@@ -601,6 +607,14 @@ private struct RowStyle: ButtonStyle {
                             in: .rect(cornerRadius: 8))
                 .onHover { hovering = $0 }
         }
+    }
+}
+
+extension DisplayState {
+    var hidpiIsOurs: Bool { if case .ours = hidpi { true } else { false } }
+    var hidpiStatus: String { hidpi == .none ? "None" : hidpiActive ? "Active" : "Not active yet" }
+    var hidpiWarning: String? {
+        if case .foreign = hidpi { "Set up by another app. Adding replaces it and keeps a backup." } else { nil }
     }
 }
 

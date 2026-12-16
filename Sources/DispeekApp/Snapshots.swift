@@ -3,20 +3,20 @@ import AppKit
 import DispeekCore
 import SwiftUI
 
-// `DispeekApp --snapshots <dir>` renders the popover and the keep-or-revert panel with sample data, without touching the real display or settings.
+// `DispeekApp --snapshots <dir>` renders the popover, the settings and the keep-or-revert panel with sample data, without touching the real display or settings.
 @MainActor
 enum Snapshots {
     static func render(to directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let sample = AppModel()
+        let sample = model()
         sample.loadSample()
-        let foreign = AppModel()
+        let foreign = model()
         foreign.loadSample(foreign: true)
-        let noDDC = AppModel()
+        let noDDC = model()
         noDDC.loadSample(ddc: false)
-        let empty = AppModel()
+        let empty = model()
         empty.loadSample(external: false)
-        let presets = AppModel()
+        let presets = model()
         presets.loadSample(presets: [
             Preset(name: "Work", size: LogicalSize(1920, 1080), hidpi: true, brightness: 62, contrast: 70),
             Preset(name: "Night", brightness: 15),
@@ -42,7 +42,27 @@ enum Snapshots {
                 .background(Color(nsColor: .windowBackgroundColor))
             write(view(popover, appearance: appearance), to: directory.appending(path: "\(name).png"))
         }
-        let question = AppModel()
+        let settings = model()
+        let keys = [("1", 18), ("2", 19), ("3", 20)].map { KeyCombo(keyCode: $0.1, key: $0.0, command: true, option: false, control: true, shift: false) }
+        let list = [
+            Preset(name: "Work", size: LogicalSize(1920, 1080), hidpi: true, brightness: 62, contrast: 70, shortcut: keys[0]),
+            Preset(name: "Night", brightness: 15, shortcut: keys[1]),
+            Preset(name: "Old monitor", size: LogicalSize(3008, 1692), hidpi: true, shortcut: keys[2]),
+            Preset(name: "Photos", size: LogicalSize(2560, 1440), hidpi: false, contrast: 75),
+        ]
+        settings.loadSample(presets: list, problems: [list[2].id: "Another app already uses this shortcut."])
+        let panes: [(String, AppModel, SettingsPane)] = [
+            ("settings-displays", settings, .displays), ("settings-displays-foreign", foreign, .displays),
+            ("settings-displays-empty", empty, .displays), ("settings-general", settings, .general),
+        ]
+        for (name, model, pane) in panes {
+            for (suffix, appearance) in [("", NSAppearance.Name.darkAqua), ("-light", .aqua)] {
+                guard let appearance = NSAppearance(named: appearance) else { continue }
+                let content = pane.controller(model: model, recorder: ShortcutRecorder(model: model), maxHeight: 2000)
+                write(view(content.view, appearance: appearance), to: directory.appending(path: "\(name)\(suffix).png"))
+            }
+        }
+        let question = model()
         question.loadSample(countdown: 12)
         if let dark = NSAppearance(named: .darkAqua) {
             // The real panel is glass too.
@@ -53,15 +73,25 @@ enum Snapshots {
         }
     }
 
+    // Not the app's own settings, so nothing here can change them.
+    private static func model() -> AppModel {
+        AppModel(store: SettingsStore(defaults: UserDefaults(suiteName: "dispeek.snapshots") ?? UserDefaults()))
+    }
+
     // Hosts the view in a window far off screen, so AppKit-backed controls render too.
     private static func view(_ content: some View, appearance: NSAppearance) -> NSBitmapImageRep? {
-        let hosting = NSHostingView(rootView: content)
+        view(NSHostingView(rootView: content), appearance: appearance)
+    }
+
+    private static func view(_ hosting: NSView, appearance: NSAppearance) -> NSBitmapImageRep? {
         hosting.appearance = appearance
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: hosting.fittingSize),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = appearance
         window.contentView = hosting
         window.orderFrontRegardless()
+        // Like the real window: no text field starts selected.
+        window.makeFirstResponder(nil)
         RunLoop.main.run(until: .now + 0.3)
         // Measured again in the window: controls outside one report other sizes.
         window.setContentSize(hosting.fittingSize)

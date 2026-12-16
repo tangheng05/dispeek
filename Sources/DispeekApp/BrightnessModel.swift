@@ -123,7 +123,7 @@ final class BrightnessModel {
     // MARK: Reading
 
     // `done` runs after the last answer, also if the display is gone by then.
-    private func read(_ id: CGDirectDisplayID, done: (@MainActor () -> Void)? = nil) {
+    func read(_ id: CGDirectDisplayID, done: (@MainActor () -> Void)? = nil) {
         guard !ddc.safeMode, let controls = monitors[id] else { done?(); return }
         controls.readMissed = !controls.dragging.isEmpty
         let free = [VCP.brightness, .contrast].filter { !controls.dragging.contains($0) }
