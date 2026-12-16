@@ -6,6 +6,8 @@
 	<string>dispeek</string>
 	<key>CFBundleExecutable</key>
 	<string>DispeekApp</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.tangheng05.dispeek</string>
 	<key>CFBundleName</key>
