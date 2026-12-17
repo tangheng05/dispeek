@@ -20,6 +20,7 @@ final class HUDPanel {
     private let level = HUDLevel(0)
     private var panel: NSPanel?
     private var hiding: Task<Void, Never>?
+    private var shows = 0
 
     func show(_ value: Double, on id: CGDirectDisplayID) {
         level.value = value
@@ -30,7 +31,12 @@ final class HUDPanel {
             // Above the bottom center, where macOS used to show its own.
             panel.setFrameOrigin(NSPoint(x: (area.midX - size.width / 2).rounded(), y: (area.minY + 140).rounded()))
         }
-        panel.alphaValue = 1
+        shows += 1
+        // A zero-length animation replaces a fade that is still running.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().alphaValue = 1
+        }
         panel.orderFrontRegardless()
         hiding?.cancel()
         hiding = Task { [weak self] in
@@ -42,13 +48,14 @@ final class HUDPanel {
 
     private func hide() {
         guard let panel else { return }
+        let shown = shows
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return panel.orderOut(nil) }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.25
             panel.animator().alphaValue = 0
         } completionHandler: {
             // Not if it was shown again while it faded.
-            MainActor.assumeIsolated { if panel.alphaValue == 0 { panel.orderOut(nil) } }
+            MainActor.assumeIsolated { [weak self] in if self?.shows == shown { panel.orderOut(nil) } }
         }
     }
 
