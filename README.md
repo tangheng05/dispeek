@@ -42,7 +42,7 @@ Or without Homebrew:
 curl -fsSL https://raw.githubusercontent.com/tangheng05/dispeek/main/install.sh | sh
 ```
 
-dispeek needs macOS 26 or later on Apple Silicon. It isn't notarized yet; both methods clear the quarantine
+dispeek needs macOS 26 or later on Apple Silicon. It isn't notarized; both methods clear the quarantine
 flag so it opens without the "Open Anyway" step.
 
 ## Why
@@ -112,12 +112,32 @@ popover is about 49 % there).
 - If a monitor misbehaves, hold Shift while dispeek starts. Brightness and contrast commands stay off until
   the next start.
 
-## Switching from BetterDisplay
+## Moving from BetterDisplay
 
-1. In dispeek, choose "Add HiDPI sizes". BetterDisplay's file is backed up first.
-2. Quit BetterDisplay.
-3. Run `brew uninstall --cask --zap betterdisplay` and check Login Items.
-4. Unplug and replug the monitor.
+1. Install dispeek and check it lists your monitor and switches modes. It works with BetterDisplay's HiDPI file
+   still in place.
+2. In Settings → Displays, choose "Add HiDPI sizes". dispeek backs up BetterDisplay's file and writes its own.
+3. Quit BetterDisplay, run `brew uninstall --cask --zap betterdisplay`, and check Login Items for leftovers.
+4. Unplug and replug the monitor. dispeek restores the mode you picked.
+
+## What dispeek touches
+
+- **Display modes**, through the public macOS API. Never the built-in display, except its brightness.
+- **One HiDPI file** and its vendor folder under `/Library/Displays`, only when you add or remove sizes, and only
+  after the admin password prompt. If another app's file is there, it's copied to
+  `~/Library/Application Support/dispeek/backups/` first, and Remove puts it back.
+- **The monitor's brightness and contrast**, over DDC.
+- **Its own preferences**, and nothing else. No network, no telemetry, no background root helper.
+
+## Troubleshooting
+
+- **No HiDPI sizes.** Add them in Settings → Displays, then unplug and replug the monitor.
+- **HiDPI sizes vanish on another cable.** The monitor can report different IDs over DisplayPort and HDMI. Add the
+  sizes again while connected that way.
+- **No brightness slider.** The monitor doesn't answer DDC on this connection. Try another port or cable.
+- **Brightness keys do nothing.** Turn them on in Settings → General and allow dispeek in Accessibility. macOS drops
+  that permission when the signature changes, which is why releases are signed with a stable certificate.
+- **Two apps fighting over the mode.** Quit BetterDisplay.
 
 ## What it never does
 
