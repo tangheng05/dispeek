@@ -380,13 +380,30 @@ struct GeneralPane: View {
                 }
             }
             Section {
+                Toggle("Brightness keys change the monitor under the pointer",
+                       isOn: Binding(get: { model.brightnessKeys }, set: { model.setBrightnessKeys($0) }))
+                if model.keysNeedPermission {
+                    LabeledContent("Allow dispeek in Accessibility settings.") {
+                        Button("Open Settings…") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                        }
+                    }
+                }
+            } footer: {
+                Text("Option-Shift takes smaller steps. On the built-in display, and on monitors that don't answer, the keys work as before.")
+                    .footnote()
+            }
+            Section {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
             } footer: {
                 Text("If a monitor misbehaves, hold Shift while dispeek starts. Brightness and contrast commands then stay off until you start it again.")
                     .footnote()
             }
         }
-        // It can also be changed in System Settings.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshLogin() }
+        // Both can also be changed in System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshLogin()
+            model.updateKeys()
+        }
     }
 }

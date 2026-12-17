@@ -51,9 +51,12 @@ enum Snapshots {
             Preset(name: "Photos", size: LogicalSize(2560, 1440), hidpi: false, contrast: 75),
         ]
         settings.loadSample(presets: list, problems: [list[2].id: "Another app already uses this shortcut."])
+        let permission = model()
+        permission.loadSample(keysNeedPermission: true)
         let panes: [(String, AppModel, SettingsPane)] = [
             ("settings-displays", settings, .displays), ("settings-displays-foreign", foreign, .displays),
             ("settings-displays-empty", empty, .displays), ("settings-general", settings, .general),
+            ("settings-general-keys", permission, .general),
         ]
         for (name, model, pane) in panes {
             for (suffix, appearance) in [("", NSAppearance.Name.darkAqua), ("-light", .aqua)] {
@@ -73,6 +76,14 @@ enum Snapshots {
             write(view(popover, appearance: appearance), to: directory.appending(path: "readme-popover\(suffix).png"))
             let content = SettingsPane.displays.controller(model: readme, recorder: ShortcutRecorder(model: readme), maxHeight: 2000)
             write(view(content.view, appearance: appearance), to: directory.appending(path: "readme-settings\(suffix).png"))
+        }
+        for (suffix, appearance) in [("", NSAppearance.Name.darkAqua), ("-light", .aqua)] {
+            guard let appearance = NSAppearance(named: appearance) else { continue }
+            // The real one is glass. A value that partly fills a segment, as fine steps do.
+            let hud = HUDView(level: HUDLevel(57.8))
+                .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 24))
+                .padding(20)
+            write(view(hud, appearance: appearance), to: directory.appending(path: "hud\(suffix).png"))
         }
         let question = model()
         question.loadSample(countdown: 12)

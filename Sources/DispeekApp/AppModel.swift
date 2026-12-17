@@ -29,6 +29,8 @@ final class AppModel {
     private(set) var loginNotice: String?
     private(set) var overrideRunning = false
     private(set) var shortcutProblems: [ShortcutOwner: String] = [:]
+    private(set) var brightnessKeys = false
+    private(set) var keysNeedPermission = false
 
     @ObservationIgnored let ddc: DDCController
     @ObservationIgnored let brightness: BrightnessModel
@@ -60,6 +62,9 @@ final class AppModel {
     @ObservationIgnored var pressed: [CGDirectDisplayID: [Preset]] = [:]
     @ObservationIgnored private lazy var shortcuts = PresetShortcuts { [weak self] in self?.shortcutPressed($0) }
     @ObservationIgnored private lazy var panel = KeepOrRevertPanel(model: self)
+    @ObservationIgnored private var keyTap: MediaKeyTap?
+    @ObservationIgnored private var trustObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private lazy var hud = HUDPanel()
 
     init(safeMode: Bool = false, store: SettingsStore = SettingsStore()) {
         self.store = store
@@ -77,6 +82,8 @@ final class AppModel {
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name(Dispeek.controlsChanged), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.brightness.readSoon() }
         }
+        brightnessKeys = store.settings.brightnessKeys
+        updateKeys()
     }
 
     // A display that just went away can still be listed.
@@ -216,6 +223,62 @@ final class AppModel {
         let name = state?.presets.first { $0.id == other.preset }?.name ?? ""
         let place = other.display == owner.display ? "" : " on \(state?.display.name ?? "another display")"
         return "\"\(name)\"\(place) already uses this shortcut."
+    }
+
+    // MARK: Brightness keys
+
+    // Only turning them on asks for the permission.
+    func setBrightnessKeys(_ on: Bool) {
+        store.updateApp { $0.brightnessKeys = on }
+        brightnessKeys = on
+        updateKeys(prompt: on)
+    }
+
+    // The tap exists only while the keys are on and macOS lets dispeek see them.
+    func updateKeys(prompt: Bool = false) {
+        let allowed = brightnessKeys && MediaKeyTap.isTrusted(prompt: prompt)
+        if allowed, keyTap == nil {
+            let tap = MediaKeyTap { [weak self] in
+                guard let self else { return .passThrough }
+                return KeyRouting.target(enabled: brightnessKeys, pointerDisplay: DisplaySystem.displayUnderPointer(),
+                                         answering: brightness.answering)
+            } handle: { [weak self] press in
+                self?.brightnessKeyPressed(press)
+            } lost: { [weak self] in
+                self?.keyTap = nil
+                self?.updateKeys()
+            }
+            if tap.start() { keyTap = tap }
+        } else if !allowed {
+            keyTap?.stop()
+            keyTap = nil
+        }
+        let missing = brightnessKeys && keyTap == nil
+        if keysNeedPermission != missing { keysNeedPermission = missing }
+        watchTrust(brightnessKeys)
+    }
+
+    // macOS posts this when the Accessibility list changes; the new answer takes a moment.
+    private func watchTrust(_ on: Bool) {
+        guard on != (trustObserver != nil) else { return }
+        guard on else {
+            trustObserver.map(DistributedNotificationCenter.default().removeObserver)
+            trustObserver = nil
+            return
+        }
+        trustObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(500))
+                self?.updateKeys()
+            }
+        }
+    }
+
+    private func brightnessKeyPressed(_ press: MediaKeyTap.Press) {
+        guard let value = brightness.step(up: press.key.up, fine: press.fine, on: press.display) else { return }
+        hud.show(value, on: press.display)
     }
 
     // MARK: Launch at login
@@ -529,7 +592,10 @@ final class AppModel {
 
     #if DEBUG
     func loadSample(countdown seconds: Int? = nil, foreign: Bool = false, ddc: Bool = true, external: Bool = true,
-                    presets: [Preset]? = nil, problems: [UUID: String] = [:], notice: String? = nil) {
+                    presets: [Preset]? = nil, problems: [UUID: String] = [:], notice: String? = nil,
+                    keysNeedPermission: Bool = false) {
+        brightnessKeys = keysNeedPermission
+        self.keysNeedPermission = keysNeedPermission
         guard external else { return brightness.loadSample(nil, answers: false) }
         var modes: [DisplayModeInfo] = []
         func add(_ width: Int, _ height: Int, hidpi: Bool, native: Bool = false) {

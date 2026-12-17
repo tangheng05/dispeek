@@ -247,6 +247,20 @@ final class BrightnessModel {
         }
     }
 
+    // External displays whose brightness is known, so a key can move it.
+    var answering: Set<CGDirectDisplayID> {
+        Set(monitors.filter { $0.value.brightness != nil && $0.value.levels[.brightness] != nil }.keys)
+    }
+
+    // One brightness key press. Returns the new value, nil if the monitor's isn't known.
+    func step(up: Bool, fine: Bool, on id: CGDirectDisplayID) -> Double? {
+        guard let controls = monitors[id], let current = controls.brightness, controls.levels[.brightness] != nil else { return nil }
+        // Like at the start of a drag: the color profile can have changed.
+        dimmer.recapture(id)
+        setBrightness(BrightnessStep.next(current, up: up, fine: fine), on: id)
+        return controls.brightness
+    }
+
     func setContrast(_ percent: Int, on id: CGDirectDisplayID) {
         guard let controls = monitors[id], let level = controls.levels[.contrast] else { return }
         let percent = min(max(percent, 0), 100)

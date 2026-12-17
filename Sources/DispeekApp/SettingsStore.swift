@@ -27,6 +27,12 @@ final class SettingsStore {
         settings = all
     }
 
+    func updateApp(_ change: (inout AppSettings) -> Void) {
+        var all = settings
+        change(&all)
+        settings = all
+    }
+
     func updateOverride(_ pair: String, _ record: OverrideRecord?) {
         var all = settings
         all.overrides[pair] = record

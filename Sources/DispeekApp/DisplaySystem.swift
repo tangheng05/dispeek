@@ -122,6 +122,14 @@ enum DisplaySystem {
         NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }
     }
 
+    static func displayUnderPointer() -> CGDirectDisplayID? {
+        guard let point = CGEvent(source: nil)?.location else { return nil }
+        var id: CGDirectDisplayID = 0
+        var count: UInt32 = 0
+        guard CGGetDisplaysWithPoint(point, 1, &id, &count) == .success, count == 1 else { return nil }
+        return id
+    }
+
     private static func name(of id: CGDirectDisplayID) -> String {
         screen(for: id)?.localizedName ?? "Display \(id)"
     }

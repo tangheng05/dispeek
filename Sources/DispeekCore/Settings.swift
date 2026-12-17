@@ -56,6 +56,7 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
 public struct AppSettings: Codable, Equatable, Sendable {
     public var displays: [String: DisplaySettings] = [:]
     public var overrides: [String: OverrideRecord] = [:]
+    public var brightnessKeys = false
 
     public init() {}
 
@@ -63,6 +64,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         displays = try c.decodeIfPresent([String: DisplaySettings].self, forKey: .displays) ?? [:]
         overrides = try c.decodeIfPresent([String: OverrideRecord].self, forKey: .overrides) ?? [:]
+        brightnessKeys = try c.decodeIfPresent(Bool.self, forKey: .brightnessKeys) ?? false
     }
 
     public subscript(key: DisplayKey) -> DisplaySettings {
