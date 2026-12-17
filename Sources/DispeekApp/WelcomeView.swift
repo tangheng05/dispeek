@@ -29,9 +29,9 @@ struct WelcomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if let display = model.hiDPIOffer {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(display.display.name) has no HiDPI sizes yet. Install them, then replug the monitor.")
+                    Text("\(display.display.name) has no HiDPI sizes yet. Add them, then replug the monitor.")
                         .footnote()
-                    Button("Install HiDPI…") { model.installHiDPI(on: display.id) }
+                    Button("Add HiDPI sizes") { model.installHiDPI(on: display.id) }
                         .disabled(model.overrideRunning)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,7 +107,10 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         model.markWelcomeShown()
-        NSApp.setActivationPolicy(.accessory)
+        // Settings may still be open.
+        if !NSApp.windows.contains(where: { $0 !== notification.object as? NSWindow && $0.isVisible && $0.styleMask.contains(.titled) }) {
+            NSApp.setActivationPolicy(.accessory)
+        }
         window = nil
     }
 }

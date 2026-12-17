@@ -10,11 +10,13 @@ private func mode(_ id: Int32, _ w: Int, _ h: Int, hidpi: Bool) -> DisplayModeIn
     @Test func welcomeOffersHiDPI() {
         let without = ModeCatalog(modes: [mode(1, 2560, 1440, hidpi: false), mode(2, 1280, 720, hidpi: true)], currentID: 1)
         let with = ModeCatalog(modes: [mode(1, 2560, 1440, hidpi: false), mode(2, 1920, 1080, hidpi: true)], currentID: 1)
-        #expect(Welcome.hiDPIOffer(catalogs: [without]) == 0)
-        #expect(Welcome.hiDPIOffer(catalogs: [with]) == nil)
-        #expect(Welcome.hiDPIOffer(catalogs: [with, without]) == 1)
-        #expect(Welcome.hiDPIOffer(catalogs: [without, with]) == 0)
-        #expect(Welcome.hiDPIOffer(catalogs: [ModeCatalog(modes: [], currentID: nil)]) == nil)
-        #expect(Welcome.hiDPIOffer(catalogs: []) == nil)
+        #expect(Welcome.hiDPIOffer(catalogs: [without], ours: []) == 0)
+        #expect(Welcome.hiDPIOffer(catalogs: [with], ours: []) == nil)
+        #expect(Welcome.hiDPIOffer(catalogs: [with, without], ours: []) == 1)
+        #expect(Welcome.hiDPIOffer(catalogs: [without, with], ours: []) == 0)
+        #expect(Welcome.hiDPIOffer(catalogs: [ModeCatalog(modes: [], currentID: nil)], ours: []) == nil)
+        #expect(Welcome.hiDPIOffer(catalogs: [without], ours: [true]) == nil)
+        #expect(Welcome.hiDPIOffer(catalogs: [without, without], ours: [true, false]) == 1)
+        #expect(Welcome.hiDPIOffer(catalogs: [], ours: []) == nil)
     }
 }

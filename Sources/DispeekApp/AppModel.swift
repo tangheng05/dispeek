@@ -226,7 +226,7 @@ final class AppModel {
         return "\"\(name)\"\(place) already uses this shortcut."
     }
 
-    // MARK: Brightness keys
+    // MARK: Welcome
 
     var welcomeShown: Bool { store.settings.welcomeShown }
 
@@ -235,8 +235,10 @@ final class AppModel {
     }
 
     var hiDPIOffer: DisplayState? {
-        Welcome.hiDPIOffer(catalogs: displays.map(\.catalog)).map { displays[$0] }
+        Welcome.hiDPIOffer(catalogs: displays.map(\.catalog), ours: displays.map(\.hidpiIsOurs)).map { displays[$0] }
     }
+
+    // MARK: Brightness keys
 
     // Only turning them on asks for the permission.
     func setBrightnessKeys(_ on: Bool) {
@@ -630,7 +632,7 @@ final class AppModel {
         brightness.loadSample(display, answers: ddc)
         let sizes = [LogicalSize(1920, 1080), LogicalSize(2048, 1152)]
         displays = [DisplayState(display: display, catalog: catalog, settings: settings, notice: notice,
-                                 hidpi: foreign ? .foreign(sizes) : .ours(sizes), hidpiActive: true,
+                                 hidpi: foreign ? .foreign(sizes) : hidpiMissing ? .none : .ours(sizes), hidpiActive: true,
                                  controls: brightness.controls(for: display))]
         shortcutProblems = problems.reduce(into: [:]) { $0[ShortcutOwner(display: display.key, preset: $1.key)] = $1.value }
         betterDisplayRunning = foreign || hidpiMissing
