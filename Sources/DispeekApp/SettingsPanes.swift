@@ -394,6 +394,9 @@ struct GeneralPane: View {
                     .footnote()
             }
             Section {
+                LabeledContent("Welcome") {
+                    Button("Show Welcome") { WelcomeWindow.show(model: model) }
+                }
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
             } footer: {
                 Text("If a monitor misbehaves, hold Shift while dispeek starts. Brightness and contrast commands then stay off until you start it again.")

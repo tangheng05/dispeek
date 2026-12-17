@@ -85,6 +85,15 @@ enum Snapshots {
                 .padding(20)
             write(view(hud, appearance: appearance), to: directory.appending(path: "hud\(suffix).png"))
         }
+        let bare = model()
+        bare.loadSample(hidpiMissing: true)
+        for (name, shown) in [("welcome", sample), ("welcome-hidpi", bare)] {
+            for (suffix, appearance) in [("", NSAppearance.Name.darkAqua), ("-light", .aqua)] {
+                guard let appearance = NSAppearance(named: appearance) else { continue }
+                let welcome = WelcomeView(model: shown, done: {}).background(Color(nsColor: .windowBackgroundColor))
+                write(view(welcome, appearance: appearance), to: directory.appending(path: "\(name)\(suffix).png"))
+            }
+        }
         let question = model()
         question.loadSample(countdown: 12)
         if let dark = NSAppearance(named: .darkAqua) {

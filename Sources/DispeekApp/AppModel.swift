@@ -229,6 +229,14 @@ final class AppModel {
     // MARK: Brightness keys
 
     // Only turning them on asks for the permission.
+    var welcomeShown: Bool { store.settings.welcomeShown }
+
+    func markWelcomeShown() {
+        if !welcomeShown { store.updateApp { $0.welcomeShown = true } }
+    }
+
+    var offersHiDPI: Bool { Welcome.offersHiDPI(catalogs: displays.map(\.catalog)) }
+
     func setBrightnessKeys(_ on: Bool) {
         store.updateApp { $0.brightnessKeys = on }
         brightnessKeys = on
@@ -594,7 +602,7 @@ final class AppModel {
     #if DEBUG
     func loadSample(countdown seconds: Int? = nil, foreign: Bool = false, ddc: Bool = true, external: Bool = true,
                     presets: [Preset]? = nil, problems: [UUID: String] = [:], notice: String? = nil,
-                    keysNeedPermission: Bool = false) {
+                    keysNeedPermission: Bool = false, hidpiMissing: Bool = false) {
         brightnessKeys = keysNeedPermission
         self.keysNeedPermission = keysNeedPermission
         guard external else { return brightness.loadSample(nil, answers: false) }
@@ -608,7 +616,7 @@ final class AppModel {
             }
         }
         add(2560, 1440, hidpi: false, native: true)
-        for (width, height) in [(1600, 900), (1920, 1080), (2048, 1152), (2304, 1296)] {
+        for (width, height) in hidpiMissing ? [] : [(1600, 900), (1920, 1080), (2048, 1152), (2304, 1296)] {
             add(width, height, hidpi: true)
         }
         let catalog = ModeCatalog(modes: modes, currentID: modes.first { $0.width == 1920 && $0.refreshRate == 144 }?.id)
@@ -623,7 +631,7 @@ final class AppModel {
                                  hidpi: foreign ? .foreign(sizes) : .ours(sizes), hidpiActive: true,
                                  controls: brightness.controls(for: display))]
         shortcutProblems = problems.reduce(into: [:]) { $0[ShortcutOwner(display: display.key, preset: $1.key)] = $1.value }
-        betterDisplayRunning = foreign
+        betterDisplayRunning = foreign || hidpiMissing
         if let seconds, let current = catalog.current {
             let proposed = ModeChoice(size: current.size, hidpi: current.isHiDPI, rate: RefreshRate(hz: 120))
             countdown = (display.id, RevertCountdown(previous: current.choice, proposed: proposed, startedAt: .now))

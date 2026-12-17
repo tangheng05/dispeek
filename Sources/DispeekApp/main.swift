@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
         statusItem = StatusItemController(model: model)
+        if !model.welcomeShown {
+            WelcomeWindow.show(model: model)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
