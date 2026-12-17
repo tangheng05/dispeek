@@ -27,7 +27,7 @@ struct WelcomeView: View {
                 point("network.slash", "Nothing else. No network, no telemetry.")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if model.offersHiDPI, let display = model.displays.first {
+            if let display = model.hiDPIOffer {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(display.display.name) has no HiDPI sizes yet. Install them, then replug the monitor.")
                         .footnote()
@@ -108,8 +108,6 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         model.markWelcomeShown()
         NSApp.setActivationPolicy(.accessory)
-        Task {
-            if window?.isVisible == false { window = nil }
-        }
+        window = nil
     }
 }

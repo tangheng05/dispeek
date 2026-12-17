@@ -228,15 +228,17 @@ final class AppModel {
 
     // MARK: Brightness keys
 
-    // Only turning them on asks for the permission.
     var welcomeShown: Bool { store.settings.welcomeShown }
 
     func markWelcomeShown() {
         if !welcomeShown { store.updateApp { $0.welcomeShown = true } }
     }
 
-    var offersHiDPI: Bool { Welcome.offersHiDPI(catalogs: displays.map(\.catalog)) }
+    var hiDPIOffer: DisplayState? {
+        Welcome.hiDPIOffer(catalogs: displays.map(\.catalog)).map { displays[$0] }
+    }
 
+    // Only turning them on asks for the permission.
     func setBrightnessKeys(_ on: Bool) {
         store.updateApp { $0.brightnessKeys = on }
         brightnessKeys = on
