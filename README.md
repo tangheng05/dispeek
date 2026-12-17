@@ -64,16 +64,19 @@ backlight instead of just darkening the picture.
 - **Brightness.** One slider for the monitor. Above the small mark it sets the monitor's own backlight over
   DDC; below it the backlight stays at its lowest and dispeek dims the picture further, never below a quarter.
   Quitting puts the picture back to normal.
-- **Contrast**, over DDC too. Both only work if the monitor answers DDC on that connection; otherwise the
+- **Contrast**, over DDC too, in Settings → Displays. Brightness and contrast only work if the monitor answers DDC on that connection; otherwise the
   popover says so.
 - **The MacBook's own screen** gets a brightness slider at the top. dispeek never changes anything else
   about it.
+- **Brightness keys.** Off until you turn it on in Settings, and it needs Accessibility. The keys then change
+  the brightness of the screen under the pointer, with dispeek's own on-screen indicator. Hold Option and
+  Shift for fine steps.
 - **Launch at login**, from the popover or Settings.
 
 ## Presets
 
 A preset saves a size (with HiDPI and refresh rate), a brightness and a contrast, each optional, for one
-monitor. Pick one from the popover, give it a shortcut such as ⌃⌘1 that works in every app, or run
+monitor. Pick one from the popover, give it a shortcut such as ⌃⌥1 that works in every app (use ⌃ or ⌥ with another modifier, or a function key), or run
 `dispeek preset <name>`. "Add preset from current settings" in Settings saves what you have now.
 
 ## Command line
@@ -132,9 +135,14 @@ You need macOS 26 and Xcode 26.
 ```sh
 make install     # builds, copies to /Applications and opens it
 make test
+make app SIGN_IDENTITY=dispeek   # sign with a stable identity, see below
 make snapshots   # renders the UI to build/snapshots
 make energy      # runs the app for a minute and checks CPU and memory
 ```
+
+Brightness keys need the Accessibility permission, and macOS drops it when the app's signature changes. The
+default ad hoc signature changes on every build, so run `scripts/make-signing-cert.sh` once to make a local
+`dispeek` certificate, then build with `SIGN_IDENTITY=dispeek` and the permission stays across rebuilds.
 
 ## Releasing
 
@@ -150,7 +158,8 @@ makes a prerelease and leaves the cask alone. The cask update needs a `TAP_TOKEN
 - [x] Hardware brightness and contrast over DDC
 - [x] Presets, shortcuts and a Settings window
 - [x] First release on Homebrew
-- [ ] Brightness keys for the external monitor, with an on-screen indicator
+- [x] Brightness keys for the external monitor, with an on-screen indicator
+- [ ] Notarized releases
 
 ## License
 
