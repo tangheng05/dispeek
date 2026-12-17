@@ -21,6 +21,8 @@ import Testing
         let settings = AppSettings.decode(Data(json.utf8))
         let display = settings[DisplayKey(vendor: 23139, model: 12353, serial: 16843009)]
         #expect(display.keepMode == true)
+        #expect(display.keepLevels == true)
+        #expect(display.saved(.brightness) == nil && display.saved(.contrast) == nil)
         #expect(display.savedMode == nil)
         #expect(display.showAllSizes == true)
     }
@@ -41,6 +43,22 @@ import Testing
         var settings = AppSettings()
         settings.overrides["5a63-3041"] = OverrideRecord(sha256: "ab", backup: "/b")
         #expect(AppSettings.decode(settings.encoded()) == settings)
+    }
+
+    @Test func savedLevelsRestore() {
+        let key = DisplayKey(vendor: 23139, model: 12353, serial: 16843009)
+        var settings = AppSettings()
+        #expect(settings[key].levelToRestore(.brightness, current: 100, max: 100) == nil)
+        settings[key].save(.brightness, raw: 67)
+        settings[key].save(.contrast, raw: 70)
+        let display = AppSettings.decode(settings.encoded())[key]
+        #expect(display.levelToRestore(.brightness, current: 100, max: 100) == 67)
+        #expect(display.levelToRestore(.brightness, current: 67, max: 100) == nil)
+        #expect(display.levelToRestore(.contrast, current: 50, max: 100) == 70)
+        #expect(display.levelToRestore(.brightness, current: 10, max: 50) == nil)
+        var off = display
+        off.keepLevels = false
+        #expect(off.levelToRestore(.brightness, current: 100, max: 100) == nil)
     }
 
     @Test func softwareDimRoundTrips() {

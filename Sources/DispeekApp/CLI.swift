@@ -258,6 +258,7 @@ enum CLI {
         guard DDCPacket.took(target: target, old: old.raw, actual: now.raw, floor: floor) else {
             fail("\(display.name) didn't take the change. \("\(vcp)".capitalized) is \(DDCPacket.percent(now.raw, max: now.max)) %.", .unsupported)
         }
+        store.update(display.key) { $0.save(vcp, raw: now.raw <= floor ? 0 : now.raw) }
         DistributedNotificationCenter.default().postNotificationName(
             Notification.Name(Dispeek.controlsChanged), object: nil, userInfo: nil, deliverImmediately: true)
         return now

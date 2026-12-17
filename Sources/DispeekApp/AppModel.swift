@@ -138,6 +138,12 @@ final class AppModel {
         refresh()
     }
 
+    func setKeepLevels(_ on: Bool, on id: CGDirectDisplayID) {
+        guard let state = state(of: id) else { return }
+        store.update(state.display.key) { $0.keepLevels = on }
+        refresh()
+    }
+
     // MARK: Brightness
 
     var builtIn: (id: CGDirectDisplayID, brightness: Float)? { brightness.builtIn }

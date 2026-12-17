@@ -8,6 +8,11 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
     public var softwareDim: Double? = nil
     // The monitor's raw brightness after it was set to 0, if it stops above that.
     public var backlightFloor: Int? = nil
+    // Written back after a replug: some monitors forget values set over DDC.
+    public var keepLevels = true
+    // The monitor's own raw values, last set or read; brightness at its floor is 0.
+    public var savedBrightness: Int? = nil
+    public var savedContrast: Int? = nil
     // Nil until the user changes the defaults; empty once they deleted all.
     public var presets: [Preset]? = nil
 
@@ -19,6 +24,20 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
         return favorites ?? (native.map(ModeCatalog.defaultFavorites) ?? []) + own
     }
 
+    public func saved(_ vcp: VCP) -> Int? {
+        vcp == .brightness ? savedBrightness : savedContrast
+    }
+
+    public mutating func save(_ vcp: VCP, raw: Int) {
+        if vcp == .brightness { savedBrightness = raw } else { savedContrast = raw }
+    }
+
+    // What to write back after a connect, if the monitor forgot it.
+    public func levelToRestore(_ vcp: VCP, current: Int, max: Int) -> Int? {
+        guard keepLevels, let saved = saved(vcp), saved != current, saved <= max else { return nil }
+        return saved
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         savedMode = try c.decodeIfPresent(ModeChoice.self, forKey: .savedMode)
@@ -27,6 +46,9 @@ public struct DisplaySettings: Codable, Equatable, Sendable {
         showAllSizes = try c.decodeIfPresent(Bool.self, forKey: .showAllSizes) ?? false
         softwareDim = try c.decodeIfPresent(Double.self, forKey: .softwareDim)
         backlightFloor = try c.decodeIfPresent(Int.self, forKey: .backlightFloor)
+        keepLevels = try c.decodeIfPresent(Bool.self, forKey: .keepLevels) ?? true
+        savedBrightness = try c.decodeIfPresent(Int.self, forKey: .savedBrightness)
+        savedContrast = try c.decodeIfPresent(Int.self, forKey: .savedContrast)
         presets = try c.decodeIfPresent([Preset].self, forKey: .presets)
     }
 }

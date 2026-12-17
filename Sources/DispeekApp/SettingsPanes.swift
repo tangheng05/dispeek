@@ -85,6 +85,8 @@ struct DisplaysPane: View {
                     // With nothing saved there's nothing to keep.
                     Toggle("Keep this mode after replug and sleep",
                            isOn: Binding(get: { state.settings.keepMode && state.settings.savedMode != nil }, set: { model.setKeepMode($0, on: state.id) }))
+                    Toggle("Keep brightness and contrast after replug",
+                           isOn: Binding(get: { state.settings.keepLevels }, set: { model.setKeepLevels($0, on: state.id) }))
                     Toggle("Show all sizes", isOn: Binding(get: { state.settings.showAllSizes }, set: { model.setShowAllSizes($0, on: state.id) }))
                 } footer: {
                     if let notice = state.notice {

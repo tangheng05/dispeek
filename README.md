@@ -57,7 +57,8 @@ backlight instead of just darkening the picture.
   "Show all sizes" lists everything the monitor offers.
 - **HiDPI sizes.** Its own sizes at 62.5, 75, 80 and 90 % of native (1920 × 1080 HiDPI on a 1440p panel, for
   example), or any you tick in Settings.
-- **Keeps your mode** after replugging and sleep.
+- **Keeps your mode** after replugging and sleep, and your brightness and contrast after replugging (some
+  monitors forget values set over DDC).
 - **Safe refresh changes.** After a refresh rate change it asks "Keep or revert", and reverts by itself after
   15 seconds if you don't answer, so a black screen never gets stuck.
 - **Brightness.** One slider for the monitor. Above the small mark it sets the monitor's own backlight over

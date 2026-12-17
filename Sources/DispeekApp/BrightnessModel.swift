@@ -33,6 +33,8 @@ final class MonitorControls {
     // Raw brightness up to here counts as 0: the monitor doesn't go lower.
     @ObservationIgnored fileprivate var floor: Int
     @ObservationIgnored fileprivate var findingFloor = false
+    // The first answer after a connect gets the saved value back.
+    @ObservationIgnored fileprivate var restoring: Set<VCP> = [.brightness, .contrast]
 
     fileprivate init(key: DisplayKey, floor: Int, safeMode: Bool) {
         self.key = key
@@ -150,6 +152,8 @@ final class BrightnessModel {
         controls.levels[vcp] = if case .value(let current, let max) = reply { (current <= floor ? 0 : current, max) } else { nil }
         controls.answered[vcp] = reply != .invalid
         controls.ddc = controls.answered.values.contains(true) ? .ok : controls.answered.count == 2 ? .noReply : .unknown
+        if case .value(_, let max) = reply { restoreOrRemember(vcp, controls, id, max: max) }
+        if reply == .unsupported { controls.restoring.remove(vcp) }
         let level = controls.levels[vcp]
         // A level that didn't change keeps the slider where the user left it, without rounding.
         let unchanged = level != nil && old?.raw == level?.raw && old?.max == level?.max
@@ -171,6 +175,22 @@ final class BrightnessModel {
         }
     }
 
+    // Some monitors forget values set over DDC when replugged. Later answers are changes made on the monitor.
+    private func restoreOrRemember(_ vcp: VCP, _ controls: MonitorControls, _ id: CGDirectDisplayID, max: Int) {
+        guard let raw = controls.levels[vcp]?.raw else { return }
+        if controls.restoring.remove(vcp) != nil, let saved = store.settings[controls.key].levelToRestore(vcp, current: raw, max: max) {
+            controls.levels[vcp]?.raw = saved
+            ddc.set(vcp, raw: saved, on: id)
+        } else {
+            remember(vcp, controls)
+        }
+    }
+
+    private func remember(_ vcp: VCP, _ controls: MonitorControls) {
+        guard !controls.dragging.contains(vcp), let raw = controls.levels[vcp]?.raw, store.settings[controls.key].saved(vcp) != raw else { return }
+        store.update(controls.key) { $0.save(vcp, raw: raw) }
+    }
+
     // MARK: Monitor sliders
 
     func setDragging(_ on: Bool, _ vcp: VCP, on id: CGDirectDisplayID) {
@@ -186,6 +206,7 @@ final class BrightnessModel {
 
     private func endDrag(_ controls: MonitorControls, _ vcp: VCP) {
         guard controls.dragging.remove(vcp) != nil else { return }
+        remember(vcp, controls)
         if vcp == .brightness, let brightness = controls.brightness { saveDim(slider: brightness, controls.key) }
         if controls.readMissed, controls.dragging.isEmpty { readSoon() }
     }
@@ -228,8 +249,10 @@ final class BrightnessModel {
         controls.moves[.contrast, default: 0] += 1
         controls.contrast = percent
         let raw = DDCPacket.raw(percent, max: level.max)
+        controls.restoring.remove(.contrast)
         guard raw != level.raw else { return }
         controls.levels[.contrast]?.raw = raw
+        remember(.contrast, controls)
         ddc.set(.contrast, raw: raw, on: id)
     }
 
@@ -243,8 +266,10 @@ final class BrightnessModel {
         dim(id, controls)
         var raw = CombinedBrightness(slider: value).raw(max: level.max)
         if raw <= controls.floor { raw = 0 }
+        controls.restoring.remove(.brightness)
         guard raw != level.raw else { return }
         controls.levels[.brightness]?.raw = raw
+        remember(.brightness, controls)
         controls.canDim = false
         controls.brightnessWrites += 1
         let write = controls.brightnessWrites
