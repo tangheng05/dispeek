@@ -14,12 +14,18 @@ public struct ShortcutOwner: Hashable, Sendable {
 public struct ShortcutPlan: Equatable, Sendable {
     public private(set) var active: [ShortcutOwner: KeyCombo] = [:]
     public private(set) var taken: [ShortcutOwner: ShortcutOwner] = [:]
+    // Saved before the rules tightened: kept, but never registered.
+    public private(set) var refused: Set<ShortcutOwner> = []
 
     public init(_ displays: [(key: DisplayKey, presets: [Preset])]) {
         for (key, presets) in displays {
             for preset in presets {
                 let owner = ShortcutOwner(display: key, preset: preset.id)
                 guard let combo = preset.shortcut, combo.isValid, active[owner] == nil else { continue }
+                guard combo.isAllowedAsGlobal else {
+                    refused.insert(owner)
+                    continue
+                }
                 if let first = conflict(combo, for: owner) { taken[owner] = first } else { active[owner] = combo }
             }
         }

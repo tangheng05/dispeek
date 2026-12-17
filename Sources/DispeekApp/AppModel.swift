@@ -214,6 +214,7 @@ final class AppModel {
         }
         let plan = shortcutPlan
         var problems = plan.taken.reduce(into: [:]) { $0[$1.key] = takenMessage(by: $1.value, for: $1.key) }
+        for owner in plan.refused { problems[owner] = "Needs a new shortcut: ⌃ or ⌥ plus another modifier." }
         for owner in shortcuts.update(plan.active) { problems[owner] = "Another app already uses this shortcut." }
         if problems != shortcutProblems { shortcutProblems = problems }
     }

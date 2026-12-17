@@ -19,6 +19,12 @@ import Testing
         #expect(ShortcutPlan([(office, [again])]).active.count == 1)
     }
 
+    @Test func oldPlainCommandShortcutsAreNotRegistered() {
+        let old = Preset(name: "Old", shortcut: KeyCombo(keyCode: 18, key: "1", command: true, option: false, control: false, shift: false))
+        let plan = ShortcutPlan([(home, [old])])
+        #expect(plan.active.isEmpty && plan.refused == [ShortcutOwner(display: home, preset: old.id)])
+    }
+
     // Identical monitors share their presets, and untouched defaults have the same IDs everywhere.
     @Test func sharedPresetsDoNotConflict() {
         let a = Preset(name: "A", shortcut: one)

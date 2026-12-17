@@ -59,7 +59,7 @@ final class ShortcutRecorder {
         case .cancel:
             stop()
         case .needsModifier:
-            hint = "Add ⌘, ⌥ or ⌃"
+            hint = "Needs ⌃ or ⌥ plus another, or an F key"
         case .tooCommon:
             hint = "Needs ⌃ or ⌥ plus another"
         case .clear:

@@ -23,6 +23,9 @@ final class MediaKeyTap {
         self.lost = lost
     }
 
+    // Stop is main-actor isolated, so this only releases what start() added.
+    isolated deinit { stop() }
+
     static func isTrusted(prompt: Bool) -> Bool {
         guard prompt else { return AXIsProcessTrusted() }
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
