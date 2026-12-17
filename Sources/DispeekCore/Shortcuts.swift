@@ -32,7 +32,7 @@ public struct ShortcutPlan: Equatable, Sendable {
 
 // A key press while a shortcut is being recorded.
 public enum ShortcutInput: Equatable, Sendable {
-    case cancel, clear, needsModifier
+    case cancel, clear, needsModifier, tooCommon
     case combo(KeyCombo)
 
     // `characters` are the key's own, without modifiers.
@@ -41,7 +41,7 @@ public enum ShortcutInput: Equatable, Sendable {
         switch keyCode {
         case 53: self = .cancel
         case 51 where !combo.isValid, 117 where !combo.isValid: self = .clear
-        default: self = combo.isValid ? .combo(combo) : .needsModifier
+        default: self = !combo.isValid ? .needsModifier : combo.isAllowedAsGlobal ? .combo(combo) : .tooCommon
         }
     }
 

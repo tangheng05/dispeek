@@ -111,13 +111,6 @@ private struct MonitorSliders: View {
             } else {
                 Note("This monitor doesn't answer brightness commands on this connection.")
             }
-            if let contrast = controls.contrast {
-                LevelSlider(display: display.name, title: "Contrast", symbol: "circle.lefthalf.filled", value: Double(contrast)) {
-                    model.setContrast(Int($0.rounded()), on: id)
-                } dragging: {
-                    model.setDragging($0, .contrast, on: id)
-                }
-            }
         }
     }
 }

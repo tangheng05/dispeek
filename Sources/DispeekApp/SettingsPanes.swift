@@ -93,6 +93,7 @@ struct DisplaysPane: View {
                         Text(notice).footnote()
                     }
                 }
+                ContrastSection(state: state, model: model)
                 HiDPISection(state: state, model: model)
                     .id(state.id)
                 PresetSection(state: state, model: model, recorder: recorder)
@@ -108,6 +109,27 @@ struct DisplaysPane: View {
             }
         }
         .onDisappear { recorder.stop() }
+    }
+}
+
+private struct ContrastSection: View {
+    let state: DisplayState
+    let model: AppModel
+
+    var body: some View {
+        if state.ddc == .ok, let contrast = state.contrast {
+            let id = state.id
+            Section {
+                LabeledContent("Contrast") {
+                    Slider(value: Binding(get: { Double(contrast) }, set: { model.setContrast(Int($0.rounded()), on: id) }), in: 0...100) { editing in
+                        model.setDragging(editing, .contrast, on: id)
+                    }
+                    .frame(width: 220)
+                    .accessibilityLabel("Contrast")
+                    .accessibilityValue("\(contrast) percent")
+                }
+            }
+        }
     }
 }
 
@@ -190,6 +212,7 @@ private struct PresetRow: View {
     let isLast: Bool
     let renaming: FocusState<UUID?>.Binding
     @State private var name: String
+    @State private var confirmingDelete = false
 
     init(preset: Preset, state: DisplayState, model: AppModel, recorder: ShortcutRecorder,
          isFirst: Bool, isLast: Bool, renaming: FocusState<UUID?>.Binding) {
@@ -220,7 +243,7 @@ private struct PresetRow: View {
                     Button("Move down") { model.editPresets(on: state.id) { $0.move(preset.id, by: 1) } }
                         .disabled(isLast)
                     Divider()
-                    Button("Delete", role: .destructive) { model.editPresets(on: state.id) { $0.removeAll { $0.id == preset.id } } }
+                    Button("Delete…", role: .destructive) { confirmingDelete = true }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -228,6 +251,9 @@ private struct PresetRow: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("More for \(preset.name)")
+                .confirmationDialog("Delete \"\(preset.name)\"?", isPresented: Binding(get: { confirmingDelete }, set: { confirmingDelete = $0 })) {
+                    Button("Delete", role: .destructive) { model.editPresets(on: state.id) { $0.removeAll { $0.id == preset.id } } }
+                }
             }
             HStack(spacing: 0) {
                 sizePicker
@@ -319,13 +345,13 @@ private struct ShortcutField: View {
         let recording = recorder.owner == owner
         HStack(spacing: 4) {
             Button {
-                if recording { recorder.stop() } else { recorder.start(owner) }
+                if !recording { recorder.start(owner) }
             } label: {
                 Text(recording ? recorder.hint ?? "Press keys…" : preset.shortcut?.display ?? "Record shortcut")
                     .foregroundStyle(recording || preset.shortcut == nil ? .secondary : .primary)
                     .frame(width: 112)
             }
-            .help(recording ? "Esc cancels, Delete removes the shortcut" : "Record a shortcut")
+            .help(recording ? "Esc or a click elsewhere cancels, Delete removes the shortcut" : "Record a shortcut")
             .accessibilityLabel("Shortcut for \(preset.name)")
             .accessibilityValue(recording ? "Recording" : preset.shortcut?.display ?? "None")
             Button { recorder.clear(owner) } label: {

@@ -19,6 +19,16 @@ public struct KeyCombo: Codable, Equatable, Sendable {
     // Shift alone would clash with ordinary typing.
     public var isValid: Bool { !key.isEmpty && (command || option || control) }
 
+    static let functionKeyCodes: Set<UInt32> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
+
+    // Plain ⌘ or ⌘⇧ shortcuts would take ⌘C, ⌘Q and the like from every app.
+    public var isAllowedAsGlobal: Bool {
+        guard isValid else { return false }
+        if Self.functionKeyCodes.contains(keyCode) { return true }
+        let count = [command, option, control, shift].filter { $0 }.count
+        return count >= 2 && (option || control)
+    }
+
     // The label depends on the keyboard layout.
     public func sameKeys(as other: KeyCombo) -> Bool {
         keyCode == other.keyCode && carbonModifiers == other.carbonModifiers

@@ -13,6 +13,7 @@ final class ShortcutRecorder {
 
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private var monitor: Any?
+    @ObservationIgnored private var clickMonitor: Any?
 
     init(model: AppModel) {
         self.model = model
@@ -27,12 +28,19 @@ final class ShortcutRecorder {
             MainActor.assumeIsolated { self?.record(event, for: owner) }
             return nil
         }
+        // A click anywhere ends it; the field's own button then starts a new one.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.stop() }
+            return event
+        }
     }
 
     func stop() {
         guard let monitor else { return }
         NSEvent.removeMonitor(monitor)
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         self.monitor = nil
+        clickMonitor = nil
         owner = nil
         hint = nil
         model.shortcutsPaused = false
@@ -52,6 +60,8 @@ final class ShortcutRecorder {
             stop()
         case .needsModifier:
             hint = "Add ⌘, ⌥ or ⌃"
+        case .tooCommon:
+            hint = "Needs ⌃ or ⌥ plus another"
         case .clear:
             stop()
             clear(owner)

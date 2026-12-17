@@ -152,6 +152,10 @@ final class AppModel {
         brightness.setBrightness(value, on: id)
     }
 
+    func settingsOpened() {
+        brightness.readAll()
+    }
+
     func setContrast(_ percent: Int, on id: CGDirectDisplayID) {
         brightness.setContrast(percent, on: id)
     }

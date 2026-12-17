@@ -48,10 +48,25 @@ import Testing
         #expect(press(18, "1") == .needsModifier)
         #expect(press(18, "1", shift: true) == .needsModifier)
         #expect(press(18, "1", command: true, control: true) == .combo(one))
-        let labels: [(UInt32, String, String)] = [(96, "\u{f708}", "⌃F5"), (49, " ", "⌃Space"), (126, "\u{f700}", "⌃↑"), (51, "\u{7f}", "⌃⌫"), (10, "", "⌃Key 10")]
+        let labels: [(UInt32, String, String)] = [(96, "\u{f708}", "⌃⌥F5"), (49, " ", "⌃⌥Space"), (126, "\u{f700}", "⌃⌥↑"), (51, "\u{7f}", "⌃⌥⌫"), (10, "", "⌃⌥Key 10")]
         for (code, characters, shown) in labels {
-            guard case .combo(let combo) = press(code, characters, control: true) else { Issue.record("\(shown) refused"); continue }
+            guard case .combo(let combo) = press(code, characters, option: true, control: true) else { Issue.record("\(shown) refused"); continue }
             #expect(combo.display == shown)
         }
+    }
+
+    @Test func refusesPlainCommandShortcuts() {
+        func combo(_ code: UInt32, _ key: String, command: Bool = false, option: Bool = false, control: Bool = false, shift: Bool = false) -> KeyCombo {
+            KeyCombo(keyCode: code, key: key, command: command, option: option, control: control, shift: shift)
+        }
+        #expect(!combo(8, "c", command: true).isAllowedAsGlobal)
+        #expect(!combo(6, "z", command: true, shift: true).isAllowedAsGlobal)
+        #expect(!combo(18, "1", control: true).isAllowedAsGlobal)
+        #expect(!combo(18, "1", option: true).isAllowedAsGlobal)
+        #expect(combo(18, "1", command: true, option: true).isAllowedAsGlobal)
+        #expect(combo(18, "1", control: true, shift: true).isAllowedAsGlobal)
+        #expect(combo(96, "F5", command: true).isAllowedAsGlobal)
+        #expect(!combo(96, "F5").isAllowedAsGlobal)
+        #expect(ShortcutInput(keyCode: 8, characters: "c", command: true, option: false, control: false, shift: false) == .tooCommon)
     }
 }

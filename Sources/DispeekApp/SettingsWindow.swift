@@ -19,6 +19,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         if isNew { NSApp.mainMenu = makeMenu() }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        model.settingsOpened()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()

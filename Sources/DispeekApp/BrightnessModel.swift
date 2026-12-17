@@ -102,6 +102,10 @@ final class BrightnessModel {
         }
     }
 
+    func readAll() {
+        monitors.keys.forEach { read($0) }
+    }
+
     func popoverOpened() {
         monitors.keys.forEach { read($0) }
         // While a write is pending, the display's value is older than the slider's.
